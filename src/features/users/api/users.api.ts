@@ -9,6 +9,7 @@ export const completeProfile = async (payload: CompleteProfilePayload): Promise<
   if (payload.phone) formData.append("phone", payload.phone);
   if (payload.dob) formData.append("dob", payload.dob);
   if (payload.primaryAddress) formData.append("primaryAddress", payload.primaryAddress);
+  if (payload.alternateEmail) formData.append("alternateEmail", payload.alternateEmail);
   if (payload.profilePicture) formData.append("profilePicture", payload.profilePicture);
 
   const { data } = await api.post<ApiResponse<{ user: User }>>("/users/complete-profile", formData, {
@@ -31,6 +32,7 @@ export const updateProfile = async (payload: UpdateProfilePayload): Promise<ApiR
   if (payload.phone !== undefined && payload.phone !== null && payload.phone !== "") formData.append("phone", payload.phone);
   if (payload.dob !== undefined && payload.dob !== null) formData.append("dob", payload.dob);
   if (payload.primaryAddress !== undefined && payload.primaryAddress !== null) formData.append("primaryAddress", payload.primaryAddress);
+  if (payload.alternateEmail !== undefined && payload.alternateEmail !== null) formData.append("alternateEmail", payload.alternateEmail);
   if (payload.profilePicture) formData.append("profilePicture", payload.profilePicture);
 
   const { data } = await api.patch<ApiResponse>("/users", formData, {

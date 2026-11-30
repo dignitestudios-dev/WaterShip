@@ -9,8 +9,7 @@ import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
-import { Calendar } from "@/components/ui/calendar";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { DateInput } from "@/components/common/date-input";
 import { format } from "date-fns";
 import { cn } from "@/lib/utils";
 import Image from "next/image";
@@ -39,7 +38,12 @@ const profileSchema = z.object({
     .refine((val) => val instanceof Date && isAtLeast13YearsOld(val), {
       message: "You must be at least 13 years old to register",
     }),
-  address: z.string().optional(),
+  alternateEmail: z
+    .string()
+    .trim()
+    .email("Please enter a valid email address")
+    .optional()
+    .or(z.literal("")),
 });
 
 type ProfileFormData = z.infer<typeof profileSchema>;
@@ -51,7 +55,6 @@ export const CompleteProfileForm = () => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [profilePic, setProfilePic] = useState<string | null>(null);
   const [imageError, setImageError] = useState<string | null>(null);
-  const [isDatePickerOpen, setIsDatePickerOpen] = useState(false);
 
   const {
     register,
@@ -63,7 +66,7 @@ export const CompleteProfileForm = () => {
     mode: "onTouched",
     defaultValues: {
       name: "",
-      address: "",
+      alternateEmail: "",
       dob: undefined,
     },
   });
@@ -89,7 +92,7 @@ export const CompleteProfileForm = () => {
       firstName: data.name.trim().split(" ")[0] || "",
       lastName: data.name.trim().split(" ").slice(1).join(" ") || "",
       dob: format(data.dob, "yyyy-MM-dd"),
-      primaryAddress: data.address?.trim() || undefined,
+      alternateEmail: data.alternateEmail?.trim() || undefined,
     };
 
     const file = fileInputRef.current?.files?.[0];
@@ -228,70 +231,39 @@ export const CompleteProfileForm = () => {
               name="dob"
               control={control}
               render={({ field }) => (
-                <Popover open={isDatePickerOpen} onOpenChange={setIsDatePickerOpen}>
-                  <PopoverTrigger
-                    render={
-                      <Button
-                        type="button"
-                        className={cn(
-                          "w-full h-[51px] rounded-[7px] border-none bg-white/15 text-white px-5 justify-start text-left font-normal hover:bg-white/20 hover:text-white transition-all",
-                          !field.value && "text-[#E0E0E0]",
-                          errors.dob && "ring-1 ring-red-400 bg-red-500/10"
-                        )}
-                      />
-                    }
-                  >
-                    {field.value ? format(field.value, "dd MMMM yyyy") : <span>Select Date of Birth</span>}
-                    <svg
-                      className="ml-auto w-4 h-4 opacity-50"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    >
-                      <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
-                      <line x1="16" y1="2" x2="16" y2="6"></line>
-                      <line x1="8" y1="2" x2="8" y2="6"></line>
-                      <line x1="3" y1="10" x2="21" y2="10"></line>
-                    </svg>
-                  </PopoverTrigger>
-                  <PopoverContent className="w-auto p-0" align="start">
-                    <Calendar
-                      mode="single"
-                      selected={field.value}
-                      onSelect={(date) => {
-                        field.onChange(date);
-                        setIsDatePickerOpen(false);
-                      }}
-                      disabled={(date) => {
-                        const today = new Date();
-                        const minDate = new Date(today.getFullYear() - 13, today.getMonth(), today.getDate());
-                        return date > minDate || date < new Date("1900-01-01");
-                      }}
-                      captionLayout="dropdown"
-                      startMonth={new Date(1900, 0)}
-                      endMonth={new Date(new Date().getFullYear() - 13, new Date().getMonth())}
-                    />
-                  </PopoverContent>
-                </Popover>
+                <DateInput
+                  id="dob"
+                  isDob
+                  hasError={!!errors.dob}
+                  value={field.value}
+                  onChange={(date) => field.onChange(date)}
+                  onBlur={field.onBlur}
+                  className="h-[51px] px-5"
+                  calendarDisabled={(date) => {
+                    const today = new Date();
+                    const minDate = new Date(today.getFullYear() - 13, today.getMonth(), today.getDate());
+                    return date > minDate || date < new Date("1900-01-01");
+                  }}
+                  endMonth={new Date(new Date().getFullYear() - 13, new Date().getMonth())}
+                />
               )}
             />
             {errors.dob && <p className="text-red-400 text-xs mt-0.5">{String(errors.dob.message)}</p>}
           </div>
 
           <div className="flex flex-col gap-2">
-            <label htmlFor="address" className="font-medium text-[14px] leading-[150%] text-white">
-              Primary Address<span className="text-xs font-normal italic pl-1">(Optional)</span>
+            <label htmlFor="alternateEmail" className="font-medium text-[14px] leading-[150%] text-white">
+              Alternate Email Address<span className="text-xs font-normal italic pl-1">(Optional)</span>
             </label>
             <Input
-              id="address"
-              placeholder="Enter your address..."
-              {...register("address")}
+              id="alternateEmail"
+              type="email"
+              placeholder="Enter alternate email address..."
+              {...register("alternateEmail")}
               maxLength={250}
               className="h-[51px] rounded-[7px] border-none bg-white/15 text-white placeholder:text-[#E0E0E0] px-5 focus-visible:ring-1 focus-visible:ring-[#2186FF]"
             />
+            {errors.alternateEmail && <p className="text-red-400 text-xs mt-0.5">{String(errors.alternateEmail.message)}</p>}
           </div>
         </div>
 

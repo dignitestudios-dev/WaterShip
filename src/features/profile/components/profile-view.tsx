@@ -178,11 +178,15 @@ export const ProfileView = () => {
                     </span>
                   </div>
                   <div className="flex items-center gap-[10px]">
-                    <span className="font-medium text-[14px] leading-[21px] tracking-[-0.01em] text-[#E0E0E0] w-[80px]">
-                      Address:
+                    <span className="font-medium text-[14px] leading-[21px] tracking-[-0.01em] text-[#E0E0E0] min-w-[110px]">
+                      Alternate Email:
                     </span>
                     <span className="font-normal text-[14px] leading-[21px] text-white flex-1 break-all">
-                      {isLoading ? <Skeleton className="h-4 w-3/4 bg-white/20" /> : user?.primaryAddress || "Not provided"}
+                      {isLoading ? (
+                        <Skeleton className="h-4 w-3/4 bg-white/20" />
+                      ) : (
+                        user?.alternateEmail || user?.secondaryEmail || "Not provided"
+                      )}
                     </span>
                   </div>
                 </div>

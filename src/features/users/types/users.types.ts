@@ -6,6 +6,7 @@ export interface CompleteProfilePayload {
   phone?: string;
   dob?: string;
   primaryAddress?: string;
+  alternateEmail?: string;
   profilePicture?: File | Blob;
 }
 

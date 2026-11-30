@@ -1,9 +1,13 @@
 export interface User {
   _id: string;
   email: string;
+  alternateEmail?: string;
+  secondaryEmail?: string;
   firstName?: string;
   lastName?: string;
   phone?: string;
+  dob?: string;
+  primaryAddress?: string;
   isEmailVerified: boolean;
   isProfileCompleted: boolean;
   profilePicture?: {

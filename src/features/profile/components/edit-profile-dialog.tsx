@@ -12,8 +12,7 @@ import { Camera, CalendarIcon, Loader2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Calendar } from "@/components/ui/calendar";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { DateInput } from "@/components/common/date-input";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { useUpdateProfile } from "@/features/users/api/users.queries";
 import { User } from "@/features/auth";
@@ -39,7 +38,12 @@ const editProfileSchema = z.object({
     .refine((val) => !val || (val instanceof Date && isAtLeast13YearsOld(val)), {
       message: "You must be at least 13 years old",
     }),
-  primaryAddress: z.string().optional(),
+  alternateEmail: z
+    .string()
+    .trim()
+    .email("Please enter a valid email address")
+    .optional()
+    .or(z.literal("")),
 });
 
 type EditProfileFormData = z.infer<typeof editProfileSchema>;
@@ -61,7 +65,6 @@ export const EditProfileDialog = ({
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [imageError, setImageError] = useState<string | null>(null);
-  const [isDatePickerOpen, setIsDatePickerOpen] = useState(false);
 
   const {
     register,
@@ -76,7 +79,7 @@ export const EditProfileDialog = ({
       firstName: "",
       lastName: "",
       dob: undefined,
-      primaryAddress: "",
+      alternateEmail: "",
     },
   });
 
@@ -94,7 +97,7 @@ export const EditProfileDialog = ({
         firstName: user.firstName || "",
         lastName: user.lastName || "",
         dob: parsedDob,
-        primaryAddress: user.primaryAddress || "",
+        alternateEmail: user.alternateEmail || user.secondaryEmail || "",
       });
 
       setPreviewUrl(user.profilePicture?.location || null);
@@ -144,12 +147,12 @@ export const EditProfileDialog = ({
       firstName: string;
       lastName: string;
       dob?: string;
-      primaryAddress?: string;
+      alternateEmail?: string;
       profilePicture?: File;
     } = {
       firstName: data.firstName.trim(),
       lastName: data.lastName.trim(),
-      primaryAddress: data.primaryAddress?.trim() || undefined,
+      alternateEmail: data.alternateEmail?.trim() || undefined,
     };
 
     if (data.dob && data.dob instanceof Date && !isNaN(data.dob.getTime())) {
@@ -288,45 +291,21 @@ export const EditProfileDialog = ({
                 name="dob"
                 control={control}
                 render={({ field }) => (
-                  <Popover open={isDatePickerOpen} onOpenChange={setIsDatePickerOpen}>
-                    <PopoverTrigger
-                      render={
-                        <Button
-                          type="button"
-                          className={cn(
-                            "w-full h-[44px] rounded-[7px] border-none bg-white/15 text-white px-3.5 justify-start text-left font-normal hover:bg-white/20 hover:text-white transition-all text-sm",
-                            !field.value && "text-[#A0A0A0]",
-                            errors.dob && "ring-1 ring-red-400 bg-red-500/10"
-                          )}
-                        />
-                      }
-                    >
-                      {field.value ? (
-                        format(field.value, "dd MMMM yyyy")
-                      ) : (
-                        <span>Select Date of Birth</span>
-                      )}
-                      <CalendarIcon className="ml-auto w-4 h-4 opacity-60" />
-                    </PopoverTrigger>
-                    <PopoverContent className="w-auto p-0 z-[60]" align="start">
-                      <Calendar
-                        mode="single"
-                        selected={field.value}
-                        onSelect={(date) => {
-                          field.onChange(date);
-                          setIsDatePickerOpen(false);
-                        }}
-                        disabled={(date) => {
-                          const today = new Date();
-                          const minDate = new Date(today.getFullYear() - 13, today.getMonth(), today.getDate());
-                          return date > minDate || date < new Date("1900-01-01");
-                        }}
-                        captionLayout="dropdown"
-                        startMonth={new Date(1900, 0)}
-                        endMonth={new Date(new Date().getFullYear() - 13, new Date().getMonth())}
-                      />
-                    </PopoverContent>
-                  </Popover>
+                  <DateInput
+                    id="dob"
+                    isDob
+                    hasError={!!errors.dob}
+                    value={field.value}
+                    onChange={(date) => field.onChange(date)}
+                    onBlur={field.onBlur}
+                    className="h-[44px] px-3.5 text-sm"
+                    calendarDisabled={(date) => {
+                      const today = new Date();
+                      const minDate = new Date(today.getFullYear() - 13, today.getMonth(), today.getDate());
+                      return date > minDate || date < new Date("1900-01-01");
+                    }}
+                    endMonth={new Date(new Date().getFullYear() - 13, new Date().getMonth())}
+                  />
                 )}
               />
               {errors.dob && (
@@ -334,17 +313,21 @@ export const EditProfileDialog = ({
               )}
             </div>
 
-            {/* Primary Address */}
+            {/* Alternate Email Address */}
             <div className="flex flex-col gap-1.5">
-              <label htmlFor="primaryAddress" className="text-xs font-medium text-[#E0E0E0]">
-                Primary Address
+              <label htmlFor="alternateEmail" className="text-xs font-medium text-[#E0E0E0]">
+                Alternate Email Address <span className="font-normal italic text-[#A0A0A0]">(Optional)</span>
               </label>
               <Input
-                id="primaryAddress"
-                placeholder="Enter your address..."
-                {...register("primaryAddress")}
+                id="alternateEmail"
+                type="email"
+                placeholder="Enter alternate email address..."
+                {...register("alternateEmail")}
                 className="h-[44px] rounded-[7px] border-none bg-white/15 text-white placeholder:text-[#A0A0A0] px-3.5 text-sm focus-visible:ring-1 focus-visible:ring-[#2186FF]"
               />
+              {errors.alternateEmail && (
+                <p className="text-red-400 text-[11px]">{String(errors.alternateEmail.message)}</p>
+              )}
             </div>
           </div>
 

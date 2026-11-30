@@ -11,6 +11,9 @@ import { useState, useEffect } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { DateInput } from "@/components/common/date-input";
+import { FormattedNumberInput } from "@/components/common/formatted-number-input";
+import { parseDateFromMMDDYYYY } from "@/lib/formatters";
 import {
   Form,
   FormControl,
@@ -42,6 +45,7 @@ import {
 
 interface DynamicFormRendererProps {
   questions: QuestionnaireQuestion[];
+  stepNumber?: number;
   initialValues?: Record<string, any>;
   onComplete: (data: any) => void;
   onSaveDraft: (data: any) => void;
@@ -97,7 +101,361 @@ const formatPhoneNumber = (val: string): string => {
   return `+1 (${digits.slice(0, 3)}) ${digits.slice(3, 6)}-${digits.slice(6)}`;
 };
 
-export const DynamicFormRenderer = ({ questions, initialValues, onComplete, onSaveDraft, isSubmitting }: DynamicFormRendererProps) => {
+const isDateField = (q: QuestionnaireQuestion): boolean => {
+  const type = (q.type || "").toLowerCase().trim();
+  if (type === "date") return true;
+  const text = (q.text || "").toLowerCase();
+  const id = (q.questionId || "").toLowerCase();
+  return (
+    text.includes("date of birth") ||
+    text.includes("dob") ||
+    id.includes("dob") ||
+    id.includes("date_of_birth")
+  );
+};
+
+const isDobQuestion = (q: QuestionnaireQuestion): boolean => {
+  const text = (q.text || "").toLowerCase();
+  const id = (q.questionId || "").toLowerCase();
+  return (
+    text.includes("date of birth") ||
+    text.includes("dob") ||
+    id.includes("dob") ||
+    id.includes("date_of_birth")
+  );
+};
+
+const isCitizenshipField = (q: QuestionnaireQuestion): boolean => {
+  const text = (q.text || "").toLowerCase();
+  const id = (q.questionId || "").toLowerCase();
+  return text.includes("citizen") || id.includes("citizen");
+};
+
+const CITIZENSHIP_OPTIONS: QuestionnaireOption[] = [
+  { label: "United States", value: "United States" },
+  { label: "Dual Citizen", value: "Dual Citizen" },
+  { label: "Canada", value: "Canada" },
+  { label: "Mexico", value: "Mexico" },
+  { label: "United Kingdom", value: "United Kingdom" },
+  { label: "Ireland", value: "Ireland" },
+  { label: "EU Country", value: "EU Country" },
+  { label: "Australia", value: "Australia" },
+  { label: "New Zealand", value: "New Zealand" },
+  { label: "Japan", value: "Japan" },
+  { label: "South Korea", value: "South Korea" },
+  { label: "Singapore", value: "Singapore" },
+  { label: "Colombia", value: "Colombia" },
+  { label: "Brazil", value: "Brazil" },
+  { label: "Argentina", value: "Argentina" },
+  { label: "Other", value: "Other" },
+];
+
+export const US_STATES = [
+  { label: "Alabama", value: "Alabama", abbr: "AL" },
+  { label: "Alaska", value: "Alaska", abbr: "AK" },
+  { label: "Arizona", value: "Arizona", abbr: "AZ" },
+  { label: "Arkansas", value: "Arkansas", abbr: "AR" },
+  { label: "California", value: "California", abbr: "CA" },
+  { label: "Colorado", value: "Colorado", abbr: "CO" },
+  { label: "Connecticut", value: "Connecticut", abbr: "CT" },
+  { label: "Delaware", value: "Delaware", abbr: "DE" },
+  { label: "District of Columbia", value: "District of Columbia", abbr: "DC" },
+  { label: "Florida", value: "Florida", abbr: "FL" },
+  { label: "Georgia", value: "Georgia", abbr: "GA" },
+  { label: "Hawaii", value: "Hawaii", abbr: "HI" },
+  { label: "Idaho", value: "Idaho", abbr: "ID" },
+  { label: "Illinois", value: "Illinois", abbr: "IL" },
+  { label: "Indiana", value: "Indiana", abbr: "IN" },
+  { label: "Iowa", value: "Iowa", abbr: "IA" },
+  { label: "Kansas", value: "Kansas", abbr: "KS" },
+  { label: "Kentucky", value: "Kentucky", abbr: "KY" },
+  { label: "Louisiana", value: "Louisiana", abbr: "LA" },
+  { label: "Maine", value: "Maine", abbr: "ME" },
+  { label: "Maryland", value: "Maryland", abbr: "MD" },
+  { label: "Massachusetts", value: "Massachusetts", abbr: "MA" },
+  { label: "Michigan", value: "Michigan", abbr: "MI" },
+  { label: "Minnesota", value: "Minnesota", abbr: "MN" },
+  { label: "Mississippi", value: "Mississippi", abbr: "MS" },
+  { label: "Missouri", value: "Missouri", abbr: "MO" },
+  { label: "Montana", value: "Montana", abbr: "MT" },
+  { label: "Nebraska", value: "Nebraska", abbr: "NE" },
+  { label: "Nevada", value: "Nevada", abbr: "NV" },
+  { label: "New Hampshire", value: "New Hampshire", abbr: "NH" },
+  { label: "New Jersey", value: "New Jersey", abbr: "NJ" },
+  { label: "New Mexico", value: "New Mexico", abbr: "NM" },
+  { label: "New York", value: "New York", abbr: "NY" },
+  { label: "North Carolina", value: "North Carolina", abbr: "NC" },
+  { label: "North Dakota", value: "North Dakota", abbr: "ND" },
+  { label: "Ohio", value: "Ohio", abbr: "OH" },
+  { label: "Oklahoma", value: "Oklahoma", abbr: "OK" },
+  { label: "Oregon", value: "Oregon", abbr: "OR" },
+  { label: "Pennsylvania", value: "Pennsylvania", abbr: "PA" },
+  { label: "Rhode Island", value: "Rhode Island", abbr: "RI" },
+  { label: "South Carolina", value: "South Carolina", abbr: "SC" },
+  { label: "South Dakota", value: "South Dakota", abbr: "SD" },
+  { label: "Tennessee", value: "Tennessee", abbr: "TN" },
+  { label: "Texas", value: "Texas", abbr: "TX" },
+  { label: "Utah", value: "Utah", abbr: "UT" },
+  { label: "Vermont", value: "Vermont", abbr: "VT" },
+  { label: "Virginia", value: "Virginia", abbr: "VA" },
+  { label: "Washington", value: "Washington", abbr: "WA" },
+  { label: "West Virginia", value: "West Virginia", abbr: "WV" },
+  { label: "Wisconsin", value: "Wisconsin", abbr: "WI" },
+  { label: "Wyoming", value: "Wyoming", abbr: "WY" },
+];
+
+const matchState = (str: string): string => {
+  if (!str) return "";
+  const clean = str.trim().toLowerCase();
+  const found = US_STATES.find(
+    (s) => s.value.toLowerCase() === clean || s.abbr.toLowerCase() === clean
+  );
+  return found ? found.value : "";
+};
+
+export const parseAddress = (val: any): { city: string; state: string; zipCode: string } => {
+  if (!val) return { city: "", state: "", zipCode: "" };
+  if (typeof val === "object") {
+    return {
+      city: String(val.city || val.town || "").trim(),
+      state: matchState(val.state || val.stateCode || "") || String(val.state || "").trim(),
+      zipCode: String(val.zipCode || val.zip || val.postalCode || "").trim(),
+    };
+  }
+  if (typeof val === "string") {
+    const trimmed = val.trim();
+    if (!trimmed) return { city: "", state: "", zipCode: "" };
+
+    if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
+      try {
+        const obj = JSON.parse(trimmed);
+        return {
+          city: String(obj.city || obj.town || "").trim(),
+          state: matchState(obj.state || obj.stateCode || "") || String(obj.state || "").trim(),
+          zipCode: String(obj.zipCode || obj.zip || obj.postalCode || "").trim(),
+        };
+      } catch {
+        // continue
+      }
+    }
+
+    const zipMatch = trimmed.match(/(?:^|\s|,)(\d{5}(?:-\d{4})?)\b/);
+    const zipCode = zipMatch ? zipMatch[1] : "";
+    const remainder = zipCode
+      ? trimmed.replace(zipCode, "").replace(/,\s*$/, "").trim()
+      : trimmed;
+
+    const commaParts = remainder.split(",").map((p) => p.trim()).filter(Boolean);
+    if (commaParts.length >= 2) {
+      const stateCandidate = commaParts[commaParts.length - 1];
+      const cityCandidate = commaParts[commaParts.length - 2];
+      const matched = matchState(stateCandidate);
+      return {
+        city: cityCandidate,
+        state: matched || stateCandidate,
+        zipCode,
+      };
+    } else if (commaParts.length === 1) {
+      const words = commaParts[0].split(/\s+/);
+      if (words.length >= 2) {
+        const lastTwo = words.slice(-2).join(" ");
+        const lastOne = words[words.length - 1];
+        if (matchState(lastTwo)) {
+          return {
+            city: words.slice(0, -2).join(" "),
+            state: matchState(lastTwo),
+            zipCode,
+          };
+        }
+        if (matchState(lastOne)) {
+          return {
+            city: words.slice(0, -1).join(" "),
+            state: matchState(lastOne),
+            zipCode,
+          };
+        }
+      }
+      return {
+        city: commaParts[0],
+        state: "",
+        zipCode,
+      };
+    }
+  }
+  return { city: "", state: "", zipCode: "" };
+};
+
+const formatCombinedAddress = (city?: string, state?: string, zipCode?: string): string => {
+  const c = city?.trim() || "";
+  const s = state?.trim() || "";
+  const z = zipCode?.trim() || "";
+  if (!c && !s && !z) return "";
+  const parts: string[] = [];
+  if (c && s) {
+    parts.push(`${c}, ${s}`);
+  } else if (c) {
+    parts.push(c);
+  } else if (s) {
+    parts.push(s);
+  }
+  if (z) {
+    parts.push(z);
+  }
+  return parts.join(" ");
+};
+
+const isAddressQuestion = (q: QuestionnaireQuestion): boolean => {
+  const text = (q.text || "").toLowerCase();
+  const id = (q.questionId || "").toLowerCase();
+  const hint = (q.hintText || "").toLowerCase();
+  const type = (q.type || "").toLowerCase().trim();
+
+  if (type === "address") return true;
+  if (text.includes("email") || id.includes("email")) return false;
+
+  return (
+    id.includes("address") ||
+    id.includes("residence") ||
+    id.includes("primaryaddress") ||
+    id.includes("primary_address") ||
+    text.includes("address") ||
+    text.includes("residence") ||
+    text.includes("primary residence") ||
+    text.includes("street") ||
+    hint.includes("address")
+  );
+};
+
+const isStep7AddressQuestion = (
+  q: QuestionnaireQuestion,
+  stepNum?: number,
+  qs: QuestionnaireQuestion[] = []
+): boolean => {
+  if (isEmailField(q) || isPhoneField(q) || isDateField(q) || isCitizenshipField(q)) return false;
+
+  const isAddr = isAddressQuestion(q);
+  if (isAddr) return true;
+
+  if (stepNum === 7) {
+    const hasExplicitAddress = qs.some(isAddressQuestion);
+    if (!hasExplicitAddress) {
+      const firstTextQ = qs.find(
+        (item) => !isEmailField(item) && !isPhoneField(item) && !isDateField(item) && !isCitizenshipField(item)
+      );
+      return firstTextQ?.questionId === q.questionId;
+    }
+  }
+
+  return false;
+};
+
+const isExcludedFromNumberFormatting = (q: QuestionnaireQuestion): boolean => {
+  const text = (q.text || "").toLowerCase();
+  const id = (q.questionId || "").toLowerCase();
+  const hint = (q.hintText || "").toLowerCase();
+  const type = (q.type || "").toLowerCase().trim();
+
+  if (type === "phone" || type === "tel" || type === "email" || type === "date" || isCitizenshipField(q)) return true;
+
+  const excludeKeywords = [
+    "phone",
+    "telephone",
+    "mobile",
+    "fax",
+    "zip",
+    "postal",
+    "ssn",
+    "social security",
+    "ein",
+    "tax id",
+    "id number",
+    "routing",
+    "account number",
+    "policy number",
+    "license",
+    "code",
+    "pin",
+    "otp",
+    "year",
+    "dob",
+    "birth",
+  ];
+
+  return excludeKeywords.some((kw) => text.includes(kw) || id.includes(kw) || hint.includes(kw));
+};
+
+const isNonMonetaryQuantityField = (q: QuestionnaireQuestion): boolean => {
+  const text = (q.text || "").toLowerCase();
+  const id = (q.questionId || "").toLowerCase();
+  const hint = (q.hintText || "").toLowerCase();
+
+  const nonMonetaryPatterns = [
+    /\bhow\s+many\b/i,
+    /\bnumber\s+of\b/i,
+    /\bcount\b/i,
+    /\bquantity\b/i,
+    /\bchildren\b/i,
+    /\bchild\b/i,
+    /\bkid(s)?\b/i,
+    /\bdependent(s)?\b/i,
+    /\bage(s)?\b/i,
+    /\byears?\s+old\b/i,
+    /\b(people|persons?|members?)\b/i,
+    /\b(grandchild(ren)?|grandkid(s)?)\b/i,
+    /\bpets?\b/i,
+    /\b(vehicles?|cars?)\b/i,
+    /\bproperties\b/i,
+    /\bpercent(age)?\b/i,
+    /%/,
+    /\bscore\b/i,
+    /\brating\b/i,
+    /\b(hours?|days?|weeks?|months?|years?)\b/i,
+  ];
+
+  return nonMonetaryPatterns.some((pattern) => pattern.test(text) || pattern.test(id) || pattern.test(hint));
+};
+
+const MONETARY_PATTERNS: RegExp[] = [
+  /\b(gross|household\s+income|annual\s+income|monthly\s+income|net\s+income|income|incomes)\b/i,
+  /\b(salaries|salary|wages?|earnings?|compensation|bonuses?)\b/i,
+  /\b(expenses?|expenditures?|spending)\b/i,
+  /\b(assets?|portfolio|investments?|net\s+worth|wealth|401k|ira|pension)\b/i,
+  /\b(mortgages?|debts?|liabilit(y|ies)|loans?)\b/i,
+  /\b(rent\s+amount|monthly\s+rent|\brent\b|rental\s+payment)\b/i,
+  /\b(costs?|prices?|fees?)\b/i,
+  /\b(revenues?|budgets?|balances?|cash|savings?)\b/i,
+  /\b(dollars?|\$)\b/i,
+  /\b(monetary|dollar\s+amount)\b/i,
+];
+
+const isMonetaryField = (q: QuestionnaireQuestion): boolean => {
+  const type = (q.type || "").toLowerCase().trim();
+  if (type === "currency" || type === "money" || type === "dollar") return true;
+  if (isExcludedFromNumberFormatting(q)) return false;
+  if (isNonMonetaryQuantityField(q)) return false;
+
+  const text = (q.text || "").toLowerCase();
+  const hint = (q.hintText || "").toLowerCase();
+  const id = (q.questionId || "").toLowerCase();
+
+  return MONETARY_PATTERNS.some((pattern) => pattern.test(text) || pattern.test(hint) || pattern.test(id));
+};
+
+const isApplicableNumericField = (q: QuestionnaireQuestion): boolean => {
+  if (isExcludedFromNumberFormatting(q)) return false;
+  if (isMonetaryField(q)) return true;
+  const type = (q.type || "").toLowerCase().trim();
+  return type === "number";
+};
+
+export const DynamicFormRenderer = ({
+  questions,
+  stepNumber,
+  initialValues,
+  onComplete,
+  onSaveDraft,
+  isSubmitting,
+}: DynamicFormRendererProps) => {
   const [isSaveDialogOpen, setIsSaveDialogOpen] = useState(false);
 
   // Dynamically build Zod schema that correctly validates conditional questions only when active
@@ -107,6 +465,55 @@ export const DynamicFormRenderer = ({ questions, initialValues, onComplete, onSa
         if (isQuestionArchived(q)) return;
         const val = data[q.questionId];
         const strVal = val !== undefined && val !== null ? String(val).trim() : "";
+
+        const isStep7Addr = isStep7AddressQuestion(q, stepNumber, qs);
+        if (isStep7Addr) {
+          const cityVal = data[`${q.questionId}_city`];
+          const stateVal = data[`${q.questionId}_state`];
+          const zipVal = data[`${q.questionId}_zip`];
+          const combinedVal = data[q.questionId];
+          const parsed = parseAddress(combinedVal);
+
+          const city = (typeof cityVal === "string" ? cityVal : parsed.city).trim();
+          const state = (typeof stateVal === "string" ? stateVal : parsed.state).trim();
+          const zip = (typeof zipVal === "string" ? zipVal : parsed.zipCode).trim();
+
+          if (q.required) {
+            if (!city) {
+              ctx.addIssue({
+                code: z.ZodIssueCode.custom,
+                message: "City is required",
+                path: [`${q.questionId}_city`],
+              });
+            }
+            if (!state) {
+              ctx.addIssue({
+                code: z.ZodIssueCode.custom,
+                message: "State is required",
+                path: [`${q.questionId}_state`],
+              });
+            }
+            if (!zip) {
+              ctx.addIssue({
+                code: z.ZodIssueCode.custom,
+                message: "ZIP Code is required",
+                path: [`${q.questionId}_zip`],
+              });
+            }
+          }
+
+          if (zip) {
+            const cleanZip = zip.trim();
+            if (!/^\d{5}(-\d{4})?$/.test(cleanZip)) {
+              ctx.addIssue({
+                code: z.ZodIssueCode.custom,
+                message: "Please enter a valid 5-digit ZIP code",
+                path: [`${q.questionId}_zip`],
+              });
+            }
+          }
+          return;
+        }
 
         if (isEmailField(q)) {
           if (q.required && !strVal) {
@@ -164,13 +571,22 @@ export const DynamicFormRenderer = ({ questions, initialValues, onComplete, onSa
                 });
               }
             }
-          } else if (q.type === "date") {
+          } else if (q.type === "date" || isDateField(q)) {
             if (!val) {
               ctx.addIssue({
                 code: z.ZodIssueCode.custom,
                 message: "This field is required",
                 path: [q.questionId],
               });
+            } else if (strVal) {
+              const parsed = parseDateFromMMDDYYYY(strVal) || new Date(strVal);
+              if (!(parsed instanceof Date) || isNaN(parsed.getTime())) {
+                ctx.addIssue({
+                  code: z.ZodIssueCode.custom,
+                  message: "Please enter a valid date (MM/DD/YYYY)",
+                  path: [q.questionId],
+                });
+              }
             }
           } else {
             if (!strVal) {
@@ -210,16 +626,46 @@ export const DynamicFormRenderer = ({ questions, initialValues, onComplete, onSa
 
   const dynamicSchema = generateSchema(questions);
 
+  const buildInitialValues = (rawInitial?: Record<string, any>) => {
+    const defaults: Record<string, any> = { ...(rawInitial || {}) };
+    for (const q of questions) {
+      if (isStep7AddressQuestion(q, stepNumber, questions)) {
+        const raw = defaults[q.questionId];
+        const parsed = parseAddress(raw);
+        if (defaults[`${q.questionId}_city`] === undefined || defaults[`${q.questionId}_city`] === "") {
+          defaults[`${q.questionId}_city`] = parsed.city;
+        }
+        if (defaults[`${q.questionId}_state`] === undefined || defaults[`${q.questionId}_state`] === "") {
+          defaults[`${q.questionId}_state`] = parsed.state;
+        }
+        if (defaults[`${q.questionId}_zip`] === undefined || defaults[`${q.questionId}_zip`] === "") {
+          defaults[`${q.questionId}_zip`] = parsed.zipCode;
+        }
+        if (!defaults[q.questionId] && (parsed.city || parsed.state || parsed.zipCode)) {
+          defaults[q.questionId] = formatCombinedAddress(parsed.city, parsed.state, parsed.zipCode);
+        }
+      }
+    }
+    return defaults;
+  };
+
   const form = useForm<Record<string, any>>({
     resolver: zodResolver(dynamicSchema),
-    defaultValues: initialValues || {},
+    defaultValues: buildInitialValues(initialValues),
     reValidateMode: "onChange",
   });
 
   // Sync form values whenever initial values load or change
   useEffect(() => {
     if (initialValues && Object.keys(initialValues).length > 0) {
-      form.reset(initialValues);
+      const currentValues = form.getValues();
+      const nextValues = buildInitialValues({ ...initialValues });
+      for (const [key, val] of Object.entries(currentValues)) {
+        if (val !== undefined && val !== null && val !== "") {
+          nextValues[key] = val;
+        }
+      }
+      form.reset(nextValues);
     }
   }, [initialValues, form]);
 
@@ -258,9 +704,36 @@ export const DynamicFormRenderer = ({ questions, initialValues, onComplete, onSa
   const getFilteredValues = (rawValues: Record<string, any>) => {
     const visibleIds = new Set(visibleQuestions.map((q) => q.questionId));
     const filtered: Record<string, any> = {};
-    for (const key of Object.keys(rawValues)) {
+    for (const q of visibleQuestions) {
+      const key = q.questionId;
+      const isStep7Addr = isStep7AddressQuestion(q, stepNumber, questions);
+      if (isStep7Addr) {
+        const city = (rawValues[`${key}_city`] || parseAddress(rawValues[key]).city || "").trim();
+        const state = (rawValues[`${key}_state`] || parseAddress(rawValues[key]).state || "").trim();
+        const zip = (rawValues[`${key}_zip`] || parseAddress(rawValues[key]).zipCode || "").trim();
+        const combined = formatCombinedAddress(city, state, zip);
+        if (combined) {
+          filtered[key] = combined;
+        }
+        continue;
+      }
       if (visibleIds.has(key) && rawValues[key] !== undefined && rawValues[key] !== null && rawValues[key] !== "") {
-        filtered[key] = rawValues[key];
+        let val = rawValues[key];
+        if (isApplicableNumericField(q)) {
+          const clean = String(val).replace(/[$,]/g, "").trim();
+          if (clean !== "") {
+            const num = Number(clean);
+            val = !isNaN(num) && q.type === "number" ? num : clean;
+          }
+        } else if (isDateField(q)) {
+          if (val) {
+            const parsed = typeof val === "string" ? parseDateFromMMDDYYYY(val) || new Date(val) : val;
+            if (parsed instanceof Date && !isNaN(parsed.getTime())) {
+              val = parsed.toISOString();
+            }
+          }
+        }
+        filtered[key] = val;
       }
     }
     return filtered;
@@ -275,8 +748,148 @@ export const DynamicFormRenderer = ({ questions, initialValues, onComplete, onSa
   };
 
   const renderField = (q: QuestionnaireQuestion) => {
-    const options = normalizeOptions(q.options);
     const isDisabled = isQuestionArchived(q);
+    const isStep7Addr = isStep7AddressQuestion(q, stepNumber, questions);
+
+    if (isStep7Addr) {
+      const cityVal = form.watch(`${q.questionId}_city`) ?? "";
+      const stateVal = form.watch(`${q.questionId}_state`) ?? "";
+      const zipVal = form.watch(`${q.questionId}_zip`) ?? "";
+
+      const cityError = form.formState.errors[`${q.questionId}_city`]?.message as string | undefined;
+      const stateError = form.formState.errors[`${q.questionId}_state`]?.message as string | undefined;
+      const zipError = form.formState.errors[`${q.questionId}_zip`]?.message as string | undefined;
+
+      const handleAddressChange = (newCity: string, newState: string, newZip: string) => {
+        form.setValue(`${q.questionId}_city`, newCity, { shouldValidate: true, shouldDirty: true });
+        form.setValue(`${q.questionId}_state`, newState, { shouldValidate: true, shouldDirty: true });
+        form.setValue(`${q.questionId}_zip`, newZip, { shouldValidate: true, shouldDirty: true });
+        const combined = formatCombinedAddress(newCity, newState, newZip);
+        form.setValue(q.questionId, combined, { shouldValidate: true, shouldDirty: true });
+      };
+
+      return (
+        <div
+          key={q.questionId}
+          className={cn(
+            "flex flex-col gap-3 w-full min-w-0 max-w-full animate-in fade-in zoom-in-95 duration-200",
+            isDisabled && "opacity-60 pointer-events-none select-none"
+          )}
+        >
+          {/* Complete Address Section Labeled Primary Residence */}
+          <div className="flex flex-col gap-1 w-full min-h-[44px] justify-end pb-1">
+            <div className="flex items-center flex-wrap">
+              <span className="text-white font-medium text-[16px] leading-[22px]">
+                Primary Residence
+              </span>
+              {q.required && !isDisabled && <span className="text-[#D11D21] ml-1 shrink-0 select-none">*</span>}
+              {isDisabled && (
+                <span className="ml-2 text-xs font-normal text-white/60 bg-white/10 px-2 py-0.5 rounded-[4px] select-none border border-white/10">
+                  Archived
+                </span>
+              )}
+            </div>
+            <p className="text-white/70 text-xs leading-[18px]">
+              Please provide your primary home address (not a vacation property or secondary residence).
+            </p>
+          </div>
+
+          {/* Three Separate Fields: City, State, ZIP Code */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 w-full">
+            {/* City */}
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor={`${q.questionId}_city`} className="text-xs font-medium text-[#E0E0E0]">
+                City {q.required && !isDisabled && <span className="text-[#D11D21]">*</span>}
+              </label>
+              <Input
+                id={`${q.questionId}_city`}
+                type="text"
+                placeholder="e.g. Austin"
+                value={cityVal}
+                onChange={(e) => handleAddressChange(e.target.value, stateVal, zipVal)}
+                disabled={isDisabled}
+                className={cn(
+                  "bg-white/15 border-none rounded-[7px] text-white font-medium placeholder:text-white/50 h-[40px]! w-full",
+                  cityError && "ring-1 ring-red-400",
+                  isDisabled && "cursor-not-allowed opacity-60"
+                )}
+              />
+              {cityError && <p className="text-red-400 text-xs mt-0.5">{cityError}</p>}
+            </div>
+
+            {/* State */}
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor={`${q.questionId}_state`} className="text-xs font-medium text-[#E0E0E0]">
+                State {q.required && !isDisabled && <span className="text-[#D11D21]">*</span>}
+              </label>
+              <Select
+                value={stateVal || ""}
+                onValueChange={(val) => handleAddressChange(cityVal, val, zipVal)}
+                disabled={isDisabled}
+              >
+                <SelectTrigger
+                  id={`${q.questionId}_state`}
+                  className={cn(
+                    "bg-white/15 border-none rounded-[7px] text-white h-[40px]! w-full [&_svg]:text-white",
+                    stateError && "ring-1 ring-red-400",
+                    isDisabled && "cursor-not-allowed opacity-60"
+                  )}
+                >
+                  <SelectValue placeholder="Select State" className="text-white" />
+                </SelectTrigger>
+                <SelectContent
+                  alignItemWithTrigger={false}
+                  side="bottom"
+                  align="start"
+                  sideOffset={4}
+                  className="bg-[#034593] text-white border border-white/20 max-h-[260px] shadow-2xl"
+                >
+                  {US_STATES.map((state) => (
+                    <SelectItem
+                      key={state.value}
+                      value={state.value}
+                      className="cursor-pointer text-white"
+                    >
+                      {state.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {stateError && <p className="text-red-400 text-xs mt-0.5">{stateError}</p>}
+            </div>
+
+            {/* ZIP Code */}
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor={`${q.questionId}_zip`} className="text-xs font-medium text-[#E0E0E0]">
+                ZIP Code {q.required && !isDisabled && <span className="text-[#D11D21]">*</span>}
+              </label>
+              <Input
+                id={`${q.questionId}_zip`}
+                type="text"
+                inputMode="numeric"
+                placeholder="e.g. 78701"
+                maxLength={10}
+                value={zipVal}
+                onChange={(e) => {
+                  const cleaned = e.target.value.replace(/[^\d-]/g, "");
+                  handleAddressChange(cityVal, stateVal, cleaned);
+                }}
+                disabled={isDisabled}
+                className={cn(
+                  "bg-white/15 border-none rounded-[7px] text-white font-medium placeholder:text-white/50 h-[40px]! w-full",
+                  zipError && "ring-1 ring-red-400",
+                  isDisabled && "cursor-not-allowed opacity-60"
+                )}
+              />
+              {zipError && <p className="text-red-400 text-xs mt-0.5">{zipError}</p>}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    const isCitizenship = isCitizenshipField(q);
+    const options = isCitizenship ? CITIZENSHIP_OPTIONS : normalizeOptions(q.options);
 
     return (
       <div
@@ -354,20 +967,36 @@ export const DynamicFormRenderer = ({ questions, initialValues, onComplete, onSa
                 </FormControl>
               )}
 
-              {/* Text / Number Input */}
-              {!isEmailField(q) && !isPhoneField(q) && (q.type === "text" || q.type === "number") && (
+              {/* Text / Number / Monetary Input */}
+              {!isEmailField(q) && !isPhoneField(q) && !isDateField(q) && !isCitizenship && (q.type === "text" || q.type === "number" || isApplicableNumericField(q)) && (
                 <FormControl>
-                  <Input
-                    type={q.type === "number" ? "number" : "text"}
-                    placeholder={q.hintText || "Enter answer"}
-                    {...field}
-                    disabled={isDisabled}
-                    value={typeof field.value === "string" || typeof field.value === "number" ? field.value : ""}
-                    className={cn(
-                      "bg-white/15 border-none rounded-[7px] text-white placeholder:text-white/50 h-[40px]! w-full min-w-0 max-w-full",
-                      isDisabled && "cursor-not-allowed opacity-60"
-                    )}
-                  />
+                  {isApplicableNumericField(q) ? (
+                    <FormattedNumberInput
+                      id={q.questionId}
+                      disabled={isDisabled}
+                      placeholder={q.hintText || (isMonetaryField(q) ? "$0.00" : "Enter number")}
+                      isCurrency={isMonetaryField(q)}
+                      value={field.value}
+                      onChange={(cleanVal) => {
+                        if (isDisabled) return;
+                        field.onChange(cleanVal);
+                      }}
+                      onBlur={field.onBlur}
+                      hasError={!!form.formState.errors[q.questionId]}
+                    />
+                  ) : (
+                    <Input
+                      type={q.type === "number" ? "number" : "text"}
+                      placeholder={q.hintText || "Enter answer"}
+                      {...field}
+                      disabled={isDisabled}
+                      value={typeof field.value === "string" || typeof field.value === "number" ? field.value : ""}
+                      className={cn(
+                        "bg-white/15 border-none rounded-[7px] text-white font-medium placeholder:text-white/50 h-[40px]! w-full min-w-0 max-w-full",
+                        isDisabled && "cursor-not-allowed opacity-60"
+                      )}
+                    />
+                  )}
                 </FormControl>
               )}
 
@@ -428,22 +1057,28 @@ export const DynamicFormRenderer = ({ questions, initialValues, onComplete, onSa
               )}
 
               {/* Select / Dropdown */}
-              {(q.type === "select" || q.type === "dropdown") && (
+              {(q.type === "select" || q.type === "dropdown" || isCitizenship) && (
                 <Select onValueChange={field.onChange} value={field.value || ""} disabled={isDisabled}>
                   <FormControl>
                     <SelectTrigger className={cn(
                       "bg-white/15 border-none rounded-[7px] text-white h-[40px]! w-full min-w-0 max-w-full [&_svg]:text-white break-all",
                       isDisabled && "cursor-not-allowed opacity-60"
                     )}>
-                      <SelectValue placeholder={q.hintText || "Select"} className="text-white break-all truncate" />
+                      <SelectValue placeholder={q.hintText || (isCitizenship ? "Select Citizenship" : "Select")} className="text-white break-all truncate" />
                     </SelectTrigger>
                   </FormControl>
-                  <SelectContent className="bg-[#034593] text-white border border-white/20 max-h-[250px] shadow-xl">
+                  <SelectContent
+                    alignItemWithTrigger={false}
+                    side="bottom"
+                    align="start"
+                    sideOffset={4}
+                    className="bg-[#034593] text-white border border-white/20 max-h-[260px] shadow-2xl"
+                  >
                     {options.map((opt, i) => (
                       <SelectItem
                         key={i}
                         value={opt.value}
-                        className="text-white focus:bg-white/20 focus:text-white cursor-pointer break-all [overflow-wrap:anywhere]"
+                        className="cursor-pointer text-white break-all [overflow-wrap:anywhere]"
                       >
                         {opt.label}
                       </SelectItem>
@@ -453,40 +1088,30 @@ export const DynamicFormRenderer = ({ questions, initialValues, onComplete, onSa
               )}
 
               {/* Date */}
-              {q.type === "date" && (
-                <Popover>
-                  <PopoverTrigger
-                    render={
-                      <Button
-                        type="button"
-                        variant={"outline"}
-                        disabled={isDisabled}
-                        className={cn(
-                          "w-full h-[40px]! bg-white/15 border-none rounded-[7px] text-left font-normal hover:bg-white/20 hover:text-white flex items-center justify-between",
-                          !isValidDate(field.value) ? "text-[#E0E0E0]" : "text-white",
-                          isDisabled && "cursor-not-allowed opacity-60 hover:bg-white/15 hover:text-white"
-                        )}
-                      />
-                    }
-                  >
-                    {isValidDate(field.value) ? (
-                      format(new Date(field.value), "d MMMM yyyy")
-                    ) : (
-                      <span>{q.hintText || "Pick a date"}</span>
-                    )}
-                    <CalendarIcon className="ml-auto h-4 w-4 opacity-50 text-[#E0E0E0]" />
-                  </PopoverTrigger>
-                  {!isDisabled && (
-                    <PopoverContent className="w-auto p-0" align="start">
-                      <Calendar
-                        mode="single"
-                        selected={isValidDate(field.value) ? new Date(field.value) : undefined}
-                        onSelect={(date) => field.onChange(date ? date.toISOString() : undefined)}
-                        disabled={(date) => date > new Date() || date < new Date("1900-01-01")}
-                      />
-                    </PopoverContent>
-                  )}
-                </Popover>
+              {isDateField(q) && (
+                <FormControl>
+                  <DateInput
+                    id={q.questionId}
+                    isDob={isDobQuestion(q)}
+                    disabled={isDisabled}
+                    placeholder={q.hintText || "MM/DD/YYYY"}
+                    value={field.value}
+                    onChange={(date, str) => {
+                      if (isDisabled) return;
+                      if (date && !isNaN(date.getTime())) {
+                        field.onChange(date.toISOString());
+                      } else if (str) {
+                        field.onChange(str);
+                      } else {
+                        field.onChange(undefined);
+                      }
+                    }}
+                    onBlur={field.onBlur}
+                    hasError={!!form.formState.errors[q.questionId]}
+                    className="h-[40px]! px-3"
+                    calendarDisabled={(date) => date > new Date() || date < new Date("1900-01-01")}
+                  />
+                </FormControl>
               )}
 
               {/* Checkbox Group */}

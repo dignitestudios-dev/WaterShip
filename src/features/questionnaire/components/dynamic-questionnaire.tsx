@@ -5,9 +5,10 @@ import { useQuestions, useOnboardingProgress, useCompleteQuestionnaireStep, useS
 import { QuestionnaireLayout } from "./questionnaire-layout";
 import { DynamicFormRenderer } from "./dynamic-form-renderer";
 import { Skeleton } from "@/components/ui/skeleton";
-import { QuestionnaireSubstep, QuestionnaireAnswer } from "@/features/onboarding/types/onboarding.types";
+import { QuestionnaireSubstep, QuestionnaireAnswer, QuestionnaireQuestion } from "@/features/onboarding/types/onboarding.types";
 import { Suspense, useEffect, useMemo } from "react";
 import { ClipboardList, HelpCircle, RotateCw } from "lucide-react";
+import { useGetMe } from "@/features/users/api/users.queries";
 
 import { useProgressStore } from "../store/progress.store";
 
@@ -22,6 +23,111 @@ const isQuestionArchived = (q: any): boolean => {
   );
 };
 
+const getProfileValueForQuestion = (q: QuestionnaireQuestion, user: any): any => {
+  if (!user) return undefined;
+
+  const qId = (q.questionId || "").toLowerCase();
+  const qText = (q.text || "").toLowerCase();
+  const qHint = (q.hintText || "").toLowerCase();
+  const qType = (q.type || "").toLowerCase().trim();
+
+  // Direct property name match on user object
+  if (user[q.questionId] !== undefined && user[q.questionId] !== null && user[q.questionId] !== "") {
+    return user[q.questionId];
+  }
+
+  // First Name
+  if (
+    qId.includes("first_name") ||
+    qId.includes("firstname") ||
+    qText.includes("first name") ||
+    qHint.includes("first name")
+  ) {
+    return user.firstName;
+  }
+
+  // Last Name
+  if (
+    qId.includes("last_name") ||
+    qId.includes("lastname") ||
+    qText.includes("last name") ||
+    qHint.includes("last name")
+  ) {
+    return user.lastName;
+  }
+
+  // Full Name
+  if (
+    qId === "name" ||
+    qId.includes("full_name") ||
+    qId.includes("fullname") ||
+    qText.includes("full name") ||
+    (qText.includes("name") && !qText.includes("first") && !qText.includes("last") && !qText.includes("user"))
+  ) {
+    const fullName = user.name || [user.firstName, user.lastName].filter(Boolean).join(" ");
+    return fullName || undefined;
+  }
+
+  // Email
+  if (
+    qType === "email" ||
+    qId.includes("email") ||
+    qText.includes("email") ||
+    qHint.includes("email")
+  ) {
+    return user.email;
+  }
+
+  // Phone
+  if (
+    qType === "phone" ||
+    qType === "tel" ||
+    qId.includes("phone") ||
+    qId.includes("mobile") ||
+    qId.includes("cell") ||
+    qId.includes("telephone") ||
+    qText.includes("phone") ||
+    qText.includes("mobile") ||
+    qText.includes("cell")
+  ) {
+    return user.phone;
+  }
+
+  // Date of Birth / DOB
+  if (
+    (qType === "date" && (qText.includes("birth") || qText.includes("dob") || qId.includes("dob") || qId.includes("birth"))) ||
+    qText.includes("date of birth") ||
+    qText.includes("birth date") ||
+    qText.includes("dob") ||
+    qId.includes("dob") ||
+    qId.includes("date_of_birth") ||
+    qId.includes("birth_date")
+  ) {
+    return user.dob;
+  }
+
+  // Address
+  if (
+    qId.includes("primaryaddress") ||
+    qId.includes("primary_address") ||
+    qId.includes("address") ||
+    qText.includes("primary address") ||
+    qText.includes("street address") ||
+    qText.includes("home address") ||
+    qText.includes("residential address") ||
+    (qText.includes("address") && !qText.includes("email"))
+  ) {
+    return user.primaryAddress || user.address;
+  }
+
+  // Citizenship
+  if (qId.includes("citizen") || qText.includes("citizen")) {
+    return user.citizenship || user.citizen;
+  }
+
+  return undefined;
+};
+
 const DynamicQuestionnaireContent = () => {
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -29,6 +135,8 @@ const DynamicQuestionnaireContent = () => {
 
   const { data: questionsResponse, isLoading: isLoadingQuestions, refetch: refetchQuestions } = useQuestions();
   const { data: progressResponse, isLoading: isLoadingProgress } = useOnboardingProgress();
+  const { data: userResponse } = useGetMe();
+  const user = userResponse?.data;
   const completeMutation = useCompleteQuestionnaireStep();
   const draftMutation = useSaveQuestionnaireDraft();
 
@@ -101,6 +209,26 @@ const DynamicQuestionnaireContent = () => {
   };
 
   const currentStepNumber = activeSubstep?.stepNumber ?? activeSubstep?.substepNumber ?? currentStep;
+  const isStep1 = currentStep === 1 || currentStepNumber === 1;
+  const isStep7 = currentStep === 7 || currentStepNumber === 7;
+
+  const initialFormValues = useMemo(() => {
+    const values: Record<string, any> = { ...savedAnswersMap };
+
+    if ((isStep1 || isStep7) && user && activeSubstep?.questions) {
+      activeSubstep.questions.forEach((q) => {
+        const existingVal = values[q.questionId];
+        if (existingVal === undefined || existingVal === null || existingVal === "") {
+          const profileVal = getProfileValueForQuestion(q, user);
+          if (profileVal !== undefined && profileVal !== null && profileVal !== "") {
+            values[q.questionId] = profileVal;
+          }
+        }
+      });
+    }
+
+    return values;
+  }, [savedAnswersMap, isStep1, isStep7, user, activeSubstep]);
 
   const handleComplete = (data: any) => {
     if (!activeSubstep) return;
@@ -244,7 +372,8 @@ const DynamicQuestionnaireContent = () => {
       <DynamicFormRenderer
         key={currentStepNumber}
         questions={activeSubstep.questions}
-        initialValues={savedAnswersMap}
+        stepNumber={currentStepNumber}
+        initialValues={initialFormValues}
         onComplete={handleComplete}
         onSaveDraft={handleSaveDraft}
         isSubmitting={completeMutation.isPending}
