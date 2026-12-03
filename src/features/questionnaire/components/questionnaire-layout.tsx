@@ -13,12 +13,14 @@ interface QuestionnaireLayoutProps {
   children: ReactNode;
   currentStep: number;
   totalSteps?: number;
+  onBack?: () => void;
 }
 
 export const QuestionnaireLayout = ({
   children,
   currentStep,
   totalSteps = 4,
+  onBack,
 }: QuestionnaireLayoutProps) => {
   const router = useRouter();
   const { data: progressResponse } = useOnboardingProgress();
@@ -33,8 +35,16 @@ export const QuestionnaireLayout = ({
       ? Array.from({ length: rawCompleted }, (_, i) => i + 1)
       : [];
   const isServerComplete = questionnaire?.status === "completed";
+  const progressItems = Array.isArray(questionnaire?.substepsProgress) ? questionnaire.substepsProgress : [];
+  const reopenedStepNumbers = progressItems
+    .filter((item: any) => ["in_progress", "not_started"].includes(String(item?.status || "").toLowerCase()))
+    .map((item: any) => Number(item?.stepNumber ?? item?.substepNumber))
+    .filter((number: number) => Number.isFinite(number) && number > 0);
+  const earliestReopenedStep = reopenedStepNumbers.length ? Math.min(...reopenedStepNumbers) : undefined;
   const serverUnlockedStep = isServerComplete
     ? totalSteps + 1
+    : earliestReopenedStep
+      ? Math.max(earliestReopenedStep, typeof questionnaire?.currentSubstep === "number" ? questionnaire.currentSubstep : earliestReopenedStep)
     : serverCompletedSubsteps.length > 0
       ? serverCompletedSubsteps.length + 1
       : typeof questionnaire?.currentSubstep === "number" && questionnaire.currentSubstep > 0
@@ -48,7 +58,7 @@ export const QuestionnaireLayout = ({
   // We only show progress up to what is unlocked
   const displayStep = isLocked ? effectiveUnlockedStep + 1 : currentStep;
   const progressPercent = Math.round(((displayStep - 1) / totalSteps) * 100);
-  
+
   const count = useMotionValue(progressPercent);
   const rounded = useTransform(count, Math.round);
 
@@ -59,14 +69,14 @@ export const QuestionnaireLayout = ({
 
   return (
     <div className="w-full min-h-screen bg-gradient-to-b from-[#034593] to-[#01152D] relative overflow-hidden flex flex-col items-center pb-20">
-      
+
       {/* Background Blobs */}
       <div className="absolute -top-[189px] left-[calc(50%-451px/2-738px)] w-[451px] h-[492px] bg-[#2186FF] opacity-45 blur-[203px] rounded-full pointer-events-none" />
       <div className="absolute -bottom-[170px] right-[-206px] w-[451px] h-[492px] bg-[#2186FF] opacity-45 blur-[203px] rounded-full pointer-events-none" />
-      
+
       {/* Back Button */}
-      <button 
-        onClick={() => router.back()} 
+      <button
+        onClick={onBack ?? (() => router.back())}
         className="absolute left-6 md:left-12 lg:left-[130px] top-8 md:top-10 w-[32px] h-[32px] rounded-full bg-white/15 flex items-center justify-center hover:bg-white/25 transition cursor-pointer z-30"
         title="Go back"
       >
@@ -97,7 +107,7 @@ export const QuestionnaireLayout = ({
                       key={i}
                       onClick={() => {
                         if (isStepAccessible) {
-                          router.push(`/dashboard/questionnaire/form?step=${stepNum}`);
+                          router.push(`/dashboard/questionnaire/form?step=${stepNum}${stepNum < currentStep ? "&direction=back" : ""}`);
                         }
                       }}
                       initial={false}
@@ -115,7 +125,7 @@ export const QuestionnaireLayout = ({
                   );
                 })}
               </div>
-              
+
               {/* Progress Text */}
               <div className="flex justify-between items-center w-full">
                 <span className="text-[#E0E0E0] font-medium text-[14px] leading-[21px] tracking-[-0.01em]">
@@ -158,7 +168,7 @@ export const QuestionnaireLayout = ({
           )}
         </motion.div>
       </AnimatePresence>
-      
+
     </div>
   );
 };

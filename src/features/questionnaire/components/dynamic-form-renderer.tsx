@@ -1,13 +1,13 @@
 "use client";
 
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { QuestionnaireQuestion, QuestionnaireOption } from "@/features/onboarding/types/onboarding.types";
+import { QuestionnaireQuestion, QuestionnaireOption, QuestionnaireSubstep } from "@/features/onboarding/types/onboarding.types";
 import { format } from "date-fns";
 import { CalendarIcon, Check, Mail, Phone } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -47,8 +47,11 @@ interface DynamicFormRendererProps {
   questions: QuestionnaireQuestion[];
   stepNumber?: number;
   initialValues?: Record<string, any>;
+  allSteps?: QuestionnaireSubstep[];
+  savedAnswers?: Record<string, any>;
   onComplete: (data: any) => void;
   onSaveDraft: (data: any) => void;
+  onSkipHiddenSection: () => void;
   isSubmitting?: boolean;
 }
 
@@ -452,17 +455,41 @@ export const DynamicFormRenderer = ({
   questions,
   stepNumber,
   initialValues,
+  allSteps = [],
+  savedAnswers = {},
   onComplete,
   onSaveDraft,
+  onSkipHiddenSection,
   isSubmitting,
 }: DynamicFormRendererProps) => {
   const [isSaveDialogOpen, setIsSaveDialogOpen] = useState(false);
 
   // Dynamically build Zod schema that correctly validates conditional questions only when active
+  const allQuestions = allSteps
+    .filter((step) => step.isActive !== false)
+    .flatMap((step) => step.questions || []);
+  const questionIndex = new Map(allQuestions.map((question) => [question.questionId, question]));
+  const hasAnswer = (value: unknown) => Array.isArray(value) ? value.length > 0 : value !== undefined && value !== null && (typeof value !== "string" || value.trim() !== "");
+
   const generateSchema = (qs: QuestionnaireQuestion[]) => {
     return z.record(z.string(), z.any()).superRefine((data, ctx) => {
+      const mergedValues = { ...savedAnswers, ...data };
+      const activeIds = new Set<string>();
+      const isTopLevelVisible = (question: QuestionnaireQuestion, visiting = new Set<string>()): boolean => {
+        if (isQuestionArchived(question) || visiting.has(question.questionId)) return false;
+        const rule = question.visibilityRule;
+        if (!rule) return true;
+        const source = questionIndex.get(rule.sourceQuestionId);
+        if (!source || isQuestionArchived(source) || !isTopLevelVisible(source, new Set([...visiting, question.questionId]))) return false;
+        const value = mergedValues[rule.sourceQuestionId];
+        const values = Array.isArray(value) ? value : [value];
+        const allowed = new Set((rule.allowedValues || []).map((item) => String(item).trim().toLowerCase()));
+        return values.some((item) => item !== undefined && item !== null && String(item).trim() !== "" && allowed.has(String(item).trim().toLowerCase()));
+      };
+      for (const question of allQuestions) if (isTopLevelVisible(question)) activeIds.add(question.questionId);
       const validateQuestion = (q: QuestionnaireQuestion) => {
         if (isQuestionArchived(q)) return;
+        if (q.visibilityRule && !activeIds.has(q.questionId)) return;
         const val = data[q.questionId];
         const strVal = val !== undefined && val !== null ? String(val).trim() : "";
 
@@ -669,15 +696,31 @@ export const DynamicFormRenderer = ({
     }
   }, [initialValues, form]);
 
-  // Recursively collect all visible questions in natural sequential order
+  const currentFormValues = useWatch({ control: form.control });
+  const combinedValues = { ...savedAnswers, ...currentFormValues };
+  const isTopLevelVisible = (question: QuestionnaireQuestion, visiting = new Set<string>()): boolean => {
+    if (isQuestionArchived(question) || visiting.has(question.questionId)) return false;
+    const rule = question.visibilityRule;
+    if (!rule) return true;
+    const source = questionIndex.get(rule.sourceQuestionId);
+    if (!source || isQuestionArchived(source) || !isTopLevelVisible(source, new Set([...visiting, question.questionId]))) return false;
+    const raw = combinedValues[rule.sourceQuestionId];
+    const values = Array.isArray(raw) ? raw : [raw];
+    const allowed = new Set((rule.allowedValues || []).map((value) => String(value).trim().toLowerCase()));
+    return values.some((value) => value !== undefined && value !== null && String(value).trim() !== "" && allowed.has(String(value).trim().toLowerCase()));
+  };
+
+  // Recursively collect visible questions, including inline follow-ups.
   const getVisibleQuestions = (qs: QuestionnaireQuestion[]): QuestionnaireQuestion[] => {
     const list: QuestionnaireQuestion[] = [];
 
     const collect = (q: QuestionnaireQuestion) => {
+      if (q.visibilityRule && !isTopLevelVisible(q)) return;
+      if (isQuestionArchived(q)) return;
       list.push(q);
 
-      const val = form.watch(q.questionId);
-      if (q.conditionalLogic && val !== undefined && val !== null && val !== "") {
+      const val = combinedValues[q.questionId];
+      if (q.conditionalLogic && hasAnswer(val)) {
         const activeConditions = q.conditionalLogic.filter((cond) => {
           const triggerVal = cond.triggerValue ?? cond.dependsOnValue;
           if (triggerVal === undefined || triggerVal === null) return false;
@@ -700,6 +743,17 @@ export const DynamicFormRenderer = ({
   };
 
   const visibleQuestions = getVisibleQuestions(questions);
+  const hasRuleControlledQuestions = questions.some((question) => !isQuestionArchived(question) && Boolean(question.visibilityRule));
+  const hasUnconditionalQuestions = questions.some((question) => !isQuestionArchived(question) && !question.visibilityRule);
+  const shouldSkipHiddenSection = visibleQuestions.length === 0 && hasRuleControlledQuestions && !hasUnconditionalQuestions;
+  const skipSubmitted = useRef(false);
+
+  useEffect(() => {
+    if (shouldSkipHiddenSection && !skipSubmitted.current) {
+      skipSubmitted.current = true;
+      onSkipHiddenSection();
+    }
+  }, [shouldSkipHiddenSection, onSkipHiddenSection]);
 
   const getFilteredValues = (rawValues: Record<string, any>) => {
     const visibleIds = new Set(visibleQuestions.map((q) => q.questionId));
@@ -717,7 +771,7 @@ export const DynamicFormRenderer = ({
         }
         continue;
       }
-      if (visibleIds.has(key) && rawValues[key] !== undefined && rawValues[key] !== null && rawValues[key] !== "") {
+      if (visibleIds.has(key) && rawValues[key] !== undefined && rawValues[key] !== null) {
         let val = rawValues[key];
         if (isApplicableNumericField(q)) {
           const clean = String(val).replace(/[$,]/g, "").trim();
@@ -736,7 +790,17 @@ export const DynamicFormRenderer = ({
         filtered[key] = val;
       }
     }
-    return filtered;
+    const result = questions.filter((question) => visibleIds.has(question.questionId)).map((question) => {
+      const answer: any = { questionId: question.questionId };
+      if (rawValues[question.questionId] !== undefined) answer.value = rawValues[question.questionId];
+      const nested = getVisibleQuestions(question.conditionalLogic?.flatMap((logic) => logic.questions || []) || []);
+      if (nested.length) answer.conditionalAnswers = nested
+        .filter((item) => rawValues[item.questionId] !== undefined)
+        .map((item) => ({ questionId: item.questionId, value: rawValues[item.questionId] }));
+      if (filtered[question.questionId] !== undefined) answer.value = filtered[question.questionId];
+      return answer;
+    });
+    return result as any;
   };
 
   const onSubmit = (data: any) => {

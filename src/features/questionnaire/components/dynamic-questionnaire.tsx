@@ -9,6 +9,8 @@ import { QuestionnaireSubstep, QuestionnaireAnswer, QuestionnaireQuestion } from
 import { Suspense, useEffect, useMemo } from "react";
 import { ClipboardList, HelpCircle, RotateCw } from "lucide-react";
 import { useGetMe } from "@/features/users/api/users.queries";
+import { toast } from "sonner";
+import { useQueryClient } from "@tanstack/react-query";
 
 import { useProgressStore } from "../store/progress.store";
 
@@ -131,7 +133,9 @@ const getProfileValueForQuestion = (q: QuestionnaireQuestion, user: any): any =>
 const DynamicQuestionnaireContent = () => {
   const searchParams = useSearchParams();
   const router = useRouter();
+  const queryClient = useQueryClient();
   const stepParam = searchParams.get("step");
+  const isMovingBackward = searchParams.get("direction") === "back";
 
   const { data: questionsResponse, isLoading: isLoadingQuestions, refetch: refetchQuestions } = useQuestions();
   const { data: progressResponse, isLoading: isLoadingProgress } = useOnboardingProgress();
@@ -142,7 +146,15 @@ const DynamicQuestionnaireContent = () => {
 
   const isLoading = isLoadingQuestions || isLoadingProgress;
 
-  const rawQuestionsData = questionsResponse?.data;
+  const responseQuestionsData = questionsResponse?.data;
+  const onboardingQuestions = useMemo(() => {
+    const data: any = progressResponse?.data;
+    const onboarding = data?.onboarding || data;
+    const configuredSteps = data?.questionnaireSteps || onboarding?.questionnaireSteps;
+    const list = Array.isArray(configuredSteps) ? configuredSteps : [];
+    return list;
+  }, [progressResponse]);
+  const rawQuestionsData = onboardingQuestions.length ? onboardingQuestions : responseQuestionsData;
 
   // Filter substeps to only those that are active and contain at least one non-archived question
   const substeps: QuestionnaireSubstep[] = useMemo(() => {
@@ -201,12 +213,9 @@ const DynamicQuestionnaireContent = () => {
     return map;
   }, [savedAnswersList]);
 
-  const formatAnswers = (data: any): QuestionnaireAnswer[] => {
-    return Object.keys(data).map(key => ({
-      questionId: key,
-      value: data[key]
-    }));
-  };
+  const formatAnswers = (data: any): QuestionnaireAnswer[] => Array.isArray(data)
+    ? data
+    : Object.keys(data || {}).map((key) => ({ questionId: key, value: data[key] }));
 
   const currentStepNumber = activeSubstep?.stepNumber ?? activeSubstep?.substepNumber ?? currentStep;
   const isStep1 = currentStep === 1 || currentStepNumber === 1;
@@ -230,18 +239,43 @@ const DynamicQuestionnaireContent = () => {
     return values;
   }, [savedAnswersMap, isStep1, isStep7, user, activeSubstep]);
 
+  const allQuestionnaireSteps = onboardingQuestions.length ? onboardingQuestions : substeps;
+
   const handleComplete = (data: any) => {
     if (!activeSubstep) return;
     completeMutation.mutate({
       substepNumber: currentStepNumber,
       answers: formatAnswers(data),
     }, {
-      onSuccess: () => {
-        useProgressStore.getState().unlockStep(currentStep + 1);
-        if (currentStep < maxStep) {
-          router.push(`/dashboard/questionnaire/form?step=${currentStep + 1}`);
-        } else {
+      onSuccess: (response: any) => {
+        const returned = response?.data?.onboarding || response?.data;
+        if (returned?.questionnaire) {
+          queryClient.setQueryData(["onboarding", "progress"], response);
+        }
+        const status = returned?.questionnaire?.status;
+        if (status === "completed") {
           router.push("/dashboard/questionnaire/completed");
+          return;
+        }
+        if (isMovingBackward && currentStep > 1) {
+          router.push(`/dashboard/questionnaire/form?step=${currentStep - 1}&direction=back`);
+          return;
+        }
+        useProgressStore.getState().unlockStep(currentStep + 1);
+        router.push(`/dashboard/questionnaire/form?step=${Math.min(currentStep + 1, maxStep)}`);
+      },
+      onError: (error: any) => {
+        const response = error?.response?.data;
+        if (error?.response?.status === 422) {
+          const missing = Array.isArray(response?.missingQuestions) ? response.missingQuestions : [];
+          const first = missing[0];
+          toast.error(response?.message || "Answer the required visible questions before continuing.");
+          if (first?.stepNumber) {
+            const targetStep = substeps.findIndex((step) => step.stepNumber === first.stepNumber) + 1;
+            if (targetStep > 0 && targetStep !== currentStep) router.push(`/dashboard/questionnaire/form?step=${targetStep}`);
+          }
+        } else if (error?.response?.status === 409) {
+          queryClient.invalidateQueries({ queryKey: ["onboarding", "progress"] });
         }
       }
     });
@@ -249,26 +283,46 @@ const DynamicQuestionnaireContent = () => {
 
   const handleSaveDraft = (data: any) => {
     if (!activeSubstep) return;
-    const rawCompleted = progressResponse?.data?.questionnaire?.completedSubsteps;
-    const completedList: number[] = Array.isArray(rawCompleted)
-      ? rawCompleted
-      : typeof rawCompleted === "number"
-        ? [rawCompleted]
-        : [];
-    const lastCompleted = completedList.length > 0
-      ? Math.max(...completedList)
-      : Math.max(0, currentStepNumber - 1);
-
     draftMutation.mutate({
       substepNumber: currentStepNumber,
       currentSubstep: currentStepNumber,
-      completedSubstepNumber: lastCompleted,
       answers: formatAnswers(data),
     }, {
-      onSuccess: () => {
+      onSuccess: (response: any) => {
+        const returned = response?.data?.onboarding || response?.data;
+        if (returned?.questionnaire) queryClient.setQueryData(["onboarding", "progress"], response);
         router.push("/dashboard");
+      },
+      onError: (error: any) => {
+        if (error?.response?.status === 409) queryClient.invalidateQueries({ queryKey: ["onboarding", "progress"] });
       }
     });
+  };
+
+  const handleBack = () => {
+    if (currentStep > 1) {
+      router.push(`/dashboard/questionnaire/form?step=${currentStep - 1}&direction=back`);
+      return;
+    }
+    router.back();
+  };
+
+  const handleSkipHiddenSection = () => {
+    if (isMovingBackward) {
+      if (currentStep > 1) {
+        router.replace(`/dashboard/questionnaire/form?step=${currentStep - 1}&direction=back`);
+      } else {
+        router.replace("/dashboard/questionnaire/start");
+      }
+      return;
+    }
+
+    const nextStep = currentStep + 1;
+    if (nextStep <= maxStep) {
+      router.replace(`/dashboard/questionnaire/form?step=${nextStep}`);
+    } else {
+      router.replace("/dashboard/questionnaire/completed");
+    }
   };
 
   if (isLoading || isAllStepsCompleted) {
@@ -365,7 +419,7 @@ const DynamicQuestionnaireContent = () => {
   }
 
   return (
-    <QuestionnaireLayout currentStep={currentStep} totalSteps={maxStep}>
+      <QuestionnaireLayout currentStep={currentStep} totalSteps={maxStep} onBack={handleBack}>
       <div className="mt-[50px] text-[#FFFFFF] font-medium text-[14px] leading-[21px] tracking-[-0.01em] uppercase z-10 text-center max-w-full break-words [overflow-wrap:anywhere] break-all px-4">
         {activeSubstep.stepName || activeSubstep.title}
       </div>
@@ -374,8 +428,11 @@ const DynamicQuestionnaireContent = () => {
         questions={activeSubstep.questions}
         stepNumber={currentStepNumber}
         initialValues={initialFormValues}
+        allSteps={allQuestionnaireSteps}
+        savedAnswers={savedAnswersMap}
         onComplete={handleComplete}
         onSaveDraft={handleSaveDraft}
+        onSkipHiddenSection={handleSkipHiddenSection}
         isSubmitting={completeMutation.isPending}
       />
     </QuestionnaireLayout>

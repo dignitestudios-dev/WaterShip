@@ -41,6 +41,11 @@ export interface QuestionnaireConditionalLogic {
   questions: QuestionnaireQuestion[];
 }
 
+export interface VisibilityRule {
+  sourceQuestionId: string;
+  allowedValues: string[];
+}
+
 export interface QuestionnaireQuestion {
   questionId: string;
   number?: number;
@@ -50,6 +55,7 @@ export interface QuestionnaireQuestion {
   options?: (string | QuestionnaireOption)[];
   hintText?: string | null;
   conditionalLogic?: QuestionnaireConditionalLogic[];
+  visibilityRule?: VisibilityRule | null;
   isActive?: boolean;
   isArchived?: boolean;
 }
@@ -74,14 +80,14 @@ export interface QuestionnaireAnswer {
 }
 
 export interface QuestionnairePayload {
-  substepNumber: number;
+  substepNumber?: number;
   answers: QuestionnaireAnswer[];
 }
 
 export interface QuestionnaireDraftPayload {
   substepNumber: number;
-  currentSubstep: number;
-  completedSubstepNumber: number;
+  currentSubstep?: number;
+  completedSubstepNumber?: number;
   answers: QuestionnaireAnswer[];
 }
 
