@@ -100,7 +100,7 @@ export const ProfileView = () => {
               <a href={email ? `mailto:${email}` : "#"} className="font-normal text-[11.84px] leading-[18px] underline text-[#E0E0E0]">{email}</a>
             )}
 
-            {!isLoading && (
+            {/* {!isLoading && (
               <button
                 type="button"
                 onClick={() => setShowEditDialog(true)}
@@ -109,7 +109,7 @@ export const ProfileView = () => {
                 <Pencil className="w-3.5 h-3.5" />
                 Edit Profile
               </button>
-            )}
+            )} */}
           </div>
         </div>
 

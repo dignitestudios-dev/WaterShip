@@ -219,12 +219,11 @@ const DynamicQuestionnaireContent = () => {
 
   const currentStepNumber = activeSubstep?.stepNumber ?? activeSubstep?.substepNumber ?? currentStep;
   const isStep1 = currentStep === 1 || currentStepNumber === 1;
-  const isStep7 = currentStep === 7 || currentStepNumber === 7;
 
   const initialFormValues = useMemo(() => {
     const values: Record<string, any> = { ...savedAnswersMap };
 
-    if ((isStep1 || isStep7) && user && activeSubstep?.questions) {
+    if (isStep1 && user && activeSubstep?.questions) {
       activeSubstep.questions.forEach((q) => {
         const existingVal = values[q.questionId];
         if (existingVal === undefined || existingVal === null || existingVal === "") {
@@ -237,7 +236,7 @@ const DynamicQuestionnaireContent = () => {
     }
 
     return values;
-  }, [savedAnswersMap, isStep1, isStep7, user, activeSubstep]);
+  }, [savedAnswersMap, isStep1, user, activeSubstep]);
 
   const allQuestionnaireSteps = onboardingQuestions.length ? onboardingQuestions : substeps;
 
@@ -255,10 +254,6 @@ const DynamicQuestionnaireContent = () => {
         const status = returned?.questionnaire?.status;
         if (status === "completed") {
           router.push("/dashboard/questionnaire/completed");
-          return;
-        }
-        if (isMovingBackward && currentStep > 1) {
-          router.push(`/dashboard/questionnaire/form?step=${currentStep - 1}&direction=back`);
           return;
         }
         useProgressStore.getState().unlockStep(currentStep + 1);
@@ -420,7 +415,7 @@ const DynamicQuestionnaireContent = () => {
 
   return (
       <QuestionnaireLayout currentStep={currentStep} totalSteps={maxStep} onBack={handleBack}>
-      <div className="mt-[50px] text-[#FFFFFF] font-medium text-[14px] leading-[21px] tracking-[-0.01em] uppercase z-10 text-center max-w-full break-words [overflow-wrap:anywhere] break-all px-4">
+      <div className="mt-[50px] text-[#FFFFFF] font-medium text-[14px] leading-[21px] tracking-[-0.01em] uppercase z-10 text-center max-w-full break-words px-4">
         {activeSubstep.stepName || activeSubstep.title}
       </div>
       <DynamicFormRenderer

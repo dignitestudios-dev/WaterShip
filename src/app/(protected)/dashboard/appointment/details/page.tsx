@@ -5,14 +5,20 @@ import { ChevronLeft, CalendarDays, Clock, Timer, User, Link as LinkIcon, MapPin
 import { useEffect, useState } from "react";
 import { useOnboardingProgress } from "@/features/onboarding/api/onboarding.queries";
 
-// Helper to format Date string (e.g. 2026-08-27T00:00:00.000Z -> 27 August 2026)
+// Helper to format Date string in US format (e.g. 2026-08-27T00:00:00.000Z -> 08/27/2026)
 const formatBookingDate = (dateStr?: string): string => {
   if (!dateStr) return "Scheduled Date";
-  const date = new Date(dateStr);
+  const trimmed = dateStr.trim();
+  const isoMatch = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (isoMatch) {
+    const [, year, month, day] = isoMatch;
+    return `${month}/${day}/${year}`;
+  }
+  const date = new Date(trimmed);
   if (isNaN(date.getTime())) return dateStr;
-  return date.toLocaleDateString("en-GB", {
+  return date.toLocaleDateString("en-US", {
+    month: "2-digit",
     day: "2-digit",
-    month: "long",
     year: "numeric",
   });
 };
@@ -94,10 +100,10 @@ export default function AppointmentDetailsPage() {
       <div className="flex flex-col items-center w-full max-w-[799px] z-10 gap-[30px] mt-[100px] md:mt-[166px]">
         {/* Header */}
         <div className="flex flex-col items-center gap-[25px] w-full text-center px-4">
-          <h1 className="font-semibold text-[32px] md:text-[40px] leading-[1.2] tracking-[-0.025em] text-white max-w-full break-words [overflow-wrap:anywhere] break-all px-4">
+          <h1 className="font-semibold text-[32px] md:text-[40px] leading-[1.2] tracking-[-0.025em] text-white max-w-full break-words px-4">
             Appointment Details
           </h1>
-          <p className="font-normal text-[16px] leading-[140%] text-[#E0E0E0] max-w-[470px] break-words [overflow-wrap:anywhere] break-all px-4">
+          <p className="font-normal text-[16px] leading-[140%] text-[#E0E0E0] max-w-[470px] break-words px-4">
             Here are the details of your scheduled appointment.
           </p>
 
@@ -132,7 +138,7 @@ export default function AppointmentDetailsPage() {
               {/* Row 1: Date */}
               <div className="flex items-center gap-[10px] min-w-0">
                 <CalendarDays className="w-[16px] h-[16px] text-[#E0E0E0] shrink-0" />
-                <span className="font-medium text-[14px] leading-[21px] tracking-[-0.01em] text-[#E0E0E0] min-w-0 break-words [overflow-wrap:anywhere] break-all">
+                <span className="font-medium text-[14px] leading-[21px] tracking-[-0.01em] text-[#E0E0E0] min-w-0 break-words">
                   {displayDate}
                 </span>
               </div>
@@ -140,7 +146,7 @@ export default function AppointmentDetailsPage() {
               {/* Row 2: Time */}
               <div className="flex items-center gap-[10px] min-w-0">
                 <Clock className="w-[16px] h-[16px] text-[#E0E0E0] shrink-0" />
-                <span className="font-medium text-[14px] leading-[21px] tracking-[-0.01em] text-[#E0E0E0] min-w-0 break-words [overflow-wrap:anywhere] break-all">
+                <span className="font-medium text-[14px] leading-[21px] tracking-[-0.01em] text-[#E0E0E0] min-w-0 break-words">
                   {displayTime}
                 </span>
               </div>
@@ -148,7 +154,7 @@ export default function AppointmentDetailsPage() {
               {/* Row 3: Duration */}
               <div className="flex items-center gap-[10px] min-w-0">
                 <Timer className="w-[16px] h-[16px] text-[#E0E0E0] shrink-0" />
-                <span className="font-medium text-[14px] leading-[21px] tracking-[-0.01em] text-[#E0E0E0] min-w-0 break-words [overflow-wrap:anywhere] break-all">
+                <span className="font-medium text-[14px] leading-[21px] tracking-[-0.01em] text-[#E0E0E0] min-w-0 break-words">
                   {displayDuration}
                 </span>
               </div>
@@ -160,7 +166,7 @@ export default function AppointmentDetailsPage() {
                 ) : (
                   <MapPin className="w-[16px] h-[16px] text-[#E0E0E0] shrink-0" />
                 )}
-                <span className="font-medium text-[14px] leading-[21px] tracking-[-0.01em] text-[#E0E0E0] min-w-0 break-words [overflow-wrap:anywhere] break-all">
+                <span className="font-medium text-[14px] leading-[21px] tracking-[-0.01em] text-[#E0E0E0] min-w-0 break-words">
                   {displayLocation}
                 </span>
               </div>
@@ -171,13 +177,13 @@ export default function AppointmentDetailsPage() {
           <div className="w-[513px] max-w-[90%] min-h-[80px] py-[16px] mt-[20px] rounded-[17px] bg-white/15 flex flex-col justify-center px-[30px] gap-[8px] z-10 shadow-sm">
             <div className="flex items-center gap-[10px] min-w-0">
               <LinkIcon className="w-[14px] h-[14px] text-white shrink-0" />
-              <span className="font-medium text-[14px] leading-[21px] tracking-[-0.01em] text-white min-w-0 break-words [overflow-wrap:anywhere] break-all">
+              <span className="font-medium text-[14px] leading-[21px] tracking-[-0.01em] text-white min-w-0 break-words">
                 {appointmentBooking?.isTeamsMeetingRequested
                   ? "Microsoft Teams link will be emailed"
                   : "Confirmation details will be emailed"}
               </span>
             </div>
-            <p className="font-medium text-[12px] leading-[18px] tracking-[-0.01em] text-[#E0E0E0] pl-[24px] break-words [overflow-wrap:anywhere] break-all">
+            <p className="font-medium text-[12px] leading-[18px] tracking-[-0.01em] text-[#E0E0E0] pl-[24px] break-words">
               Please be available 5 minutes before your scheduled time.
             </p>
           </div>

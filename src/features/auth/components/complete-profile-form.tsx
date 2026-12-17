@@ -207,7 +207,7 @@ export const CompleteProfileForm = () => {
         <div className="flex flex-col w-full gap-[23px]">
           <div className="flex flex-col gap-2">
             <label htmlFor="name" className="font-medium text-[14px] leading-[150%] text-white">
-              Name <span className="text-red-400">*</span>
+              Name<span className="text-red-400 select-none whitespace-nowrap">{"\u00A0"}*</span>
             </label>
             <Input
               id="name"
@@ -225,7 +225,7 @@ export const CompleteProfileForm = () => {
           {/*  */}
           <div className="flex flex-col gap-2">
             <label htmlFor="dob" className="font-medium text-[14px] leading-[150%] text-white">
-              Date of birth <span className="text-red-400">*</span>
+              Date of birth<span className="text-red-400 select-none whitespace-nowrap">{"\u00A0"}*</span>
             </label>
             <Controller
               name="dob"
@@ -236,7 +236,7 @@ export const CompleteProfileForm = () => {
                   isDob
                   hasError={!!errors.dob}
                   value={field.value}
-                  onChange={(date) => field.onChange(date)}
+                  onChange={(date) => field.onChange(date ?? null)}
                   onBlur={field.onBlur}
                   className="h-[51px] px-5"
                   calendarDisabled={(date) => {

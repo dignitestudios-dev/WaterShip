@@ -61,10 +61,51 @@ const formatTimeDisplay = (timeStr?: string): string => {
   return `${hourFormatted}:${minute} ${ampm}`;
 };
 
+// Parse "HH:mm" or "hh:mm AM/PM" into minutes since midnight
+const parseTimeToMinutes = (timeStr?: string): number | null => {
+  if (!timeStr) return null;
+  const trimmed = timeStr.trim();
+  const match = trimmed.match(/^(\d{1,2}):(\d{2})(?:\s*(AM|PM))?$/i);
+  if (!match) return null;
+  let hours = parseInt(match[1], 10);
+  const minutes = parseInt(match[2], 10);
+  const meridiem = match[3]?.toUpperCase();
+  if (isNaN(hours) || isNaN(minutes) || minutes < 0 || minutes > 59) return null;
+  if (meridiem) {
+    if (hours < 1 || hours > 12) return null;
+    if (meridiem === "PM" && hours !== 12) hours += 12;
+    if (meridiem === "AM" && hours === 12) hours = 0;
+  } else if (hours < 0 || hours > 23) {
+    return null;
+  }
+  return hours * 60 + minutes;
+};
+
+// Returns true if the slot's date/start time is in the past (or already started)
+const isSlotInPast = (dateISO: string, startTime?: string, now: Date = new Date()): boolean => {
+  const dateMatch = dateISO.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!dateMatch) return false;
+  const [, yStr, mStr, dStr] = dateMatch;
+  const slotDay = new Date(parseInt(yStr, 10), parseInt(mStr, 10) - 1, parseInt(dStr, 10));
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+
+  if (slotDay < todayStart) return true;
+  if (slotDay > todayStart) return false;
+
+  const slotMinutes = parseTimeToMinutes(startTime);
+  if (slotMinutes === null) return false;
+  const nowMinutes = now.getHours() * 60 + now.getMinutes();
+  return slotMinutes <= nowMinutes;
+};
+
 export default function AppointmentPage() {
   const router = useRouter();
   const [mounted, setMounted] = useState(false);
-  const [startDate, setStartDate] = useState(() => new Date());
+  const [now, setNow] = useState(() => new Date());
+  const [startDate, setStartDate] = useState(() => {
+    const today = new Date();
+    return new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  });
   const [location, setLocation] = useState(DEFAULT_LOCATIONS[0]);
   const [isLocationOpen, setIsLocationOpen] = useState(false);
   const [isTeamsRequested, setIsTeamsRequested] = useState(false);
@@ -73,6 +114,8 @@ export default function AppointmentPage() {
 
   useEffect(() => {
     setMounted(true);
+    const interval = setInterval(() => setNow(new Date()), 30000);
+    return () => clearInterval(interval);
   }, []);
 
   const { data: progressResponse } = useOnboardingProgress();
@@ -123,26 +166,43 @@ export default function AppointmentPage() {
     return DEFAULT_LOCATIONS;
   }, [slotsData?.locations]);
 
-  // Reset or select default slot when slots change
+  const isSlotBookable = (slot: AppointmentSlot, refNow: Date = now): boolean => {
+    return slot.status?.toLowerCase() === "available" && !isSlotInPast(selectedDateISO, slot.startTime, refNow);
+  };
+
+  const bookableSlotsCount = useMemo(() => {
+    return availableSlots.filter(
+      (s) => s.status?.toLowerCase() === "available" && !isSlotInPast(selectedDateISO, s.startTime, now)
+    ).length;
+  }, [availableSlots, selectedDateISO, now]);
+
+  // Reset or select default future available slot when slots/date/time change
   useEffect(() => {
     if (availableSlots.length > 0) {
-      const firstAvailable = availableSlots.find(
-        (s) => s.status?.toLowerCase() === "available"
-      );
-      setSelectedSlot(firstAvailable || availableSlots[0]);
+      setSelectedSlot((prev) => {
+        if (prev && availableSlots.some((s) => s._id === prev._id && isSlotBookable(s))) {
+          return prev;
+        }
+        const firstBookable = availableSlots.find((s) => isSlotBookable(s));
+        return firstBookable || null;
+      });
     } else {
       setSelectedSlot(null);
     }
-  }, [selectedDateISO, availableSlots.length]);
+  }, [selectedDateISO, availableSlots, now]);
 
   if (!mounted) {
     return <div className="w-full min-h-screen bg-gradient-to-b from-[#034593] to-[#01152D]" />;
   }
 
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const canGoPrevWeek = startDate.getTime() > todayStart.getTime();
+
   const handlePrevWeek = () => {
+    if (!canGoPrevWeek) return;
     const newStart = new Date(startDate);
     newStart.setDate(newStart.getDate() - 7);
-    setStartDate(newStart);
+    setStartDate(newStart < todayStart ? todayStart : newStart);
   };
 
   const handleNextWeek = () => {
@@ -159,6 +219,12 @@ export default function AppointmentPage() {
 
     if (selectedSlot.status?.toLowerCase() === "booked") {
       toast.error("This slot is already booked. Please choose another slot.");
+      return;
+    }
+
+    if (isSlotInPast(selectedDateISO, selectedSlot.startTime, new Date())) {
+      toast.error("This time slot has already passed. Please select a future time slot.");
+      setSelectedSlot(null);
       return;
     }
 
@@ -208,10 +274,10 @@ export default function AppointmentPage() {
 
         {!isLocked && (
           <div className="flex flex-col items-center">
-            <h1 className="text-white font-semibold text-[40px] leading-[60px] tracking-[-0.025em] text-center max-w-full break-words [overflow-wrap:anywhere] break-all px-4">
+            <h1 className="text-white font-semibold text-[40px] leading-[60px] tracking-[-0.025em] text-center max-w-full break-words px-4">
               Book Your Appointment
             </h1>
-            <p className="text-[#E0E0E0] font-normal text-[16px] leading-[140%] text-center mt-[25px] max-w-full break-words [overflow-wrap:anywhere] break-all px-4">
+            <p className="text-[#E0E0E0] font-normal text-[16px] leading-[140%] text-center mt-[25px] max-w-full break-words px-4">
               Select an available date and time slot with your advisor.
             </p>
 
@@ -255,10 +321,10 @@ export default function AppointmentPage() {
               <div className="w-[79.49px] h-[79.49px] bg-white/15 rounded-full flex items-center justify-center mb-[25px]">
                 <Lock className="w-10 h-10 text-white" strokeWidth={2.5} />
               </div>
-              <h1 className="text-white font-semibold text-[26px] leading-[39px] tracking-[-0.025em] text-center mb-[10px] max-w-full break-words [overflow-wrap:anywhere] break-all px-4">
+              <h1 className="text-white font-semibold text-[26px] leading-[39px] tracking-[-0.025em] text-center mb-[10px] max-w-full break-words px-4">
                 Finish Earlier Steps First
               </h1>
-              <p className="text-[#E0E0E0] font-normal text-[14px] leading-[21px] text-center max-w-full break-words [overflow-wrap:anywhere] break-all px-4">
+              <p className="text-[#E0E0E0] font-normal text-[14px] leading-[21px] text-center max-w-full break-words px-4">
                 This step will become available once you have uploaded all your documents.
               </p>
             </div>
@@ -271,7 +337,10 @@ export default function AppointmentPage() {
                 </span>
                 <div className="flex gap-[15px]">
                   <ChevronLeft
-                    className="w-[20px] h-[20px] text-white cursor-pointer hover:opacity-80 transition"
+                    className={cn(
+                      "w-[20px] h-[20px] text-white transition",
+                      canGoPrevWeek ? "cursor-pointer hover:opacity-80" : "opacity-30 cursor-not-allowed"
+                    )}
                     onClick={handlePrevWeek}
                   />
                   <ChevronLeft
@@ -388,9 +457,9 @@ export default function AppointmentPage() {
                   <span className="text-[#E0E0E0] font-medium text-[14px] leading-[21px] tracking-[-0.01em] uppercase">
                     Available Time Slot
                   </span>
-                  {slotsData?.availableCount !== undefined && (
+                  {availableSlots.length > 0 && (
                     <span className="text-white/70 text-[12px]">
-                      {slotsData.availableCount} of {slotsData.totalSlots || availableSlots.length} slots available
+                      {bookableSlotsCount} of {slotsData?.totalSlots || availableSlots.length} slots available
                     </span>
                   )}
                 </div>
@@ -404,17 +473,19 @@ export default function AppointmentPage() {
                   <div className="flex flex-wrap gap-[8px]">
                     {availableSlots.map((slot) => {
                       const isSelected = selectedSlot?._id === slot._id;
-                      const isAvailable = slot.status?.toLowerCase() === "available";
+                      const isBooked = slot.status?.toLowerCase() !== "available";
+                      const isPast = isSlotInPast(selectedDateISO, slot.startTime, now);
+                      const isBookable = !isBooked && !isPast;
 
                       return (
                         <button
                           key={slot._id}
                           type="button"
-                          disabled={!isAvailable}
-                          onClick={() => isAvailable && setSelectedSlot(slot)}
+                          disabled={!isBookable}
+                          onClick={() => isBookable && setSelectedSlot(slot)}
                           className={cn(
                             "px-4 h-[40px] rounded-[100px] flex items-center justify-center transition-all text-center",
-                            !isAvailable
+                            !isBookable
                               ? "bg-white/5 opacity-40 cursor-not-allowed border border-white/5"
                               : isSelected
                                 ? "bg-gradient-to-br from-[#2186FF] to-[rgba(33,134,255,0.15)] border border-[rgba(114,114,114,0.15)] shadow-md"
@@ -428,7 +499,7 @@ export default function AppointmentPage() {
                             )}
                           >
                             {formatTimeDisplay(slot.startTime)}
-                            {!isAvailable && " (Booked)"}
+                            {isBooked ? " (Booked)" : isPast ? " (Past)" : ""}
                           </span>
                         </button>
                       );
@@ -466,7 +537,7 @@ export default function AppointmentPage() {
               {/* Book Button */}
               <button
                 onClick={handleBook}
-                disabled={bookingState !== "idle" || !selectedSlot || selectedSlot.status?.toLowerCase() !== "available"}
+                disabled={bookingState !== "idle" || !selectedSlot || !isSlotBookable(selectedSlot)}
                 className="w-full h-[42px] bg-gradient-to-br from-[#2186FF] to-[rgba(33,134,255,0.15)] rounded-[96px] flex items-center justify-center hover:opacity-90 transition disabled:opacity-50 shadow-lg"
               >
                 {bookingState === "booking" ? (

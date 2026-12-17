@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { DateInput } from "@/components/common/date-input";
 import { FormattedNumberInput } from "@/components/common/formatted-number-input";
-import { parseDateFromMMDDYYYY } from "@/lib/formatters";
+import { parseStrictDate } from "@/lib/formatters";
 import {
   Form,
   FormControl,
@@ -314,6 +314,23 @@ const isAddressQuestion = (q: QuestionnaireQuestion): boolean => {
   const type = (q.type || "").toLowerCase().trim();
 
   if (type === "address") return true;
+  if (
+    type === "radio" ||
+    type === "select" ||
+    type === "dropdown" ||
+    type === "checkbox" ||
+    type === "chips" ||
+    type === "number" ||
+    type === "date" ||
+    type === "email" ||
+    type === "phone" ||
+    type === "tel" ||
+    type === "textarea" ||
+    (Array.isArray(q.options) && q.options.length > 0) ||
+    (Array.isArray(q.conditionalLogic) && q.conditionalLogic.length > 0)
+  ) {
+    return false;
+  }
   if (text.includes("email") || id.includes("email")) return false;
 
   return (
@@ -332,24 +349,12 @@ const isAddressQuestion = (q: QuestionnaireQuestion): boolean => {
 const isStep7AddressQuestion = (
   q: QuestionnaireQuestion,
   stepNum?: number,
-  qs: QuestionnaireQuestion[] = []
+  _qs: QuestionnaireQuestion[] = []
 ): boolean => {
+  if (stepNum !== 1) return false;
   if (isEmailField(q) || isPhoneField(q) || isDateField(q) || isCitizenshipField(q)) return false;
 
-  const isAddr = isAddressQuestion(q);
-  if (isAddr) return true;
-
-  if (stepNum === 7) {
-    const hasExplicitAddress = qs.some(isAddressQuestion);
-    if (!hasExplicitAddress) {
-      const firstTextQ = qs.find(
-        (item) => !isEmailField(item) && !isPhoneField(item) && !isDateField(item) && !isCitizenshipField(item)
-      );
-      return firstTextQ?.questionId === q.questionId;
-    }
-  }
-
-  return false;
+  return isAddressQuestion(q);
 };
 
 const isExcludedFromNumberFormatting = (q: QuestionnaireQuestion): boolean => {
@@ -358,7 +363,22 @@ const isExcludedFromNumberFormatting = (q: QuestionnaireQuestion): boolean => {
   const hint = (q.hintText || "").toLowerCase();
   const type = (q.type || "").toLowerCase().trim();
 
-  if (type === "phone" || type === "tel" || type === "email" || type === "date" || isCitizenshipField(q)) return true;
+  if (
+    type === "radio" ||
+    type === "checkbox" ||
+    type === "select" ||
+    type === "dropdown" ||
+    type === "chips" ||
+    type === "textarea" ||
+    type === "phone" ||
+    type === "tel" ||
+    type === "email" ||
+    type === "date" ||
+    isCitizenshipField(q) ||
+    (Array.isArray(q.options) && q.options.length > 0)
+  ) {
+    return true;
+  }
 
   const excludeKeywords = [
     "phone",
@@ -529,6 +549,14 @@ export const DynamicFormRenderer = ({
             }
           }
 
+          if (city && city.length > 50) {
+            ctx.addIssue({
+              code: z.ZodIssueCode.custom,
+              message: "City must be 50 characters or fewer",
+              path: [`${q.questionId}_city`],
+            });
+          }
+
           if (zip) {
             const cleanZip = zip.trim();
             if (!/^\d{5}(-\d{4})?$/.test(cleanZip)) {
@@ -606,7 +634,7 @@ export const DynamicFormRenderer = ({
                 path: [q.questionId],
               });
             } else if (strVal) {
-              const parsed = parseDateFromMMDDYYYY(strVal) || new Date(strVal);
+              const parsed = parseStrictDate(strVal);
               if (!(parsed instanceof Date) || isNaN(parsed.getTime())) {
                 ctx.addIssue({
                   code: z.ZodIssueCode.custom,
@@ -781,7 +809,7 @@ export const DynamicFormRenderer = ({
           }
         } else if (isDateField(q)) {
           if (val) {
-            const parsed = typeof val === "string" ? parseDateFromMMDDYYYY(val) || new Date(val) : val;
+            const parsed = typeof val === "string" ? parseStrictDate(val) : val;
             if (parsed instanceof Date && !isNaN(parsed.getTime())) {
               val = parsed.toISOString();
             }
@@ -842,13 +870,13 @@ export const DynamicFormRenderer = ({
         >
           {/* Complete Address Section Labeled Primary Residence */}
           <div className="flex flex-col gap-1 w-full min-h-[44px] justify-end pb-1">
-            <div className="flex items-center flex-wrap">
-              <span className="text-white font-medium text-[16px] leading-[22px]">
-                Primary Residence
-              </span>
-              {q.required && !isDisabled && <span className="text-[#D11D21] ml-1 shrink-0 select-none">*</span>}
+            <div className="text-white font-medium text-[16px] leading-[22px] break-words">
+              Primary Residence
+              {q.required && !isDisabled && (
+                <span className="text-[#D11D21] select-none whitespace-nowrap">{"\u00A0"}*</span>
+              )}
               {isDisabled && (
-                <span className="ml-2 text-xs font-normal text-white/60 bg-white/10 px-2 py-0.5 rounded-[4px] select-none border border-white/10">
+                <span className="ml-2 text-xs font-normal text-white/60 bg-white/10 px-2 py-0.5 rounded-[4px] select-none border border-white/10 whitespace-nowrap align-middle">
                   Archived
                 </span>
               )}
@@ -862,15 +890,16 @@ export const DynamicFormRenderer = ({
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3 w-full">
             {/* City */}
             <div className="flex flex-col gap-1.5">
-              <label htmlFor={`${q.questionId}_city`} className="text-xs font-medium text-[#E0E0E0]">
-                City {q.required && !isDisabled && <span className="text-[#D11D21]">*</span>}
+              <label htmlFor={`${q.questionId}_city`} className="text-xs font-medium text-[#E0E0E0] break-words">
+                City{q.required && !isDisabled && <span className="text-[#D11D21] select-none whitespace-nowrap">{"\u00A0"}*</span>}
               </label>
               <Input
                 id={`${q.questionId}_city`}
                 type="text"
                 placeholder="e.g. Austin"
+                maxLength={50}
                 value={cityVal}
-                onChange={(e) => handleAddressChange(e.target.value, stateVal, zipVal)}
+                onChange={(e) => handleAddressChange(e.target.value.slice(0, 50), stateVal, zipVal)}
                 disabled={isDisabled}
                 className={cn(
                   "bg-white/15 border-none rounded-[7px] text-white font-medium placeholder:text-white/50 h-[40px]! w-full",
@@ -883,8 +912,8 @@ export const DynamicFormRenderer = ({
 
             {/* State */}
             <div className="flex flex-col gap-1.5">
-              <label htmlFor={`${q.questionId}_state`} className="text-xs font-medium text-[#E0E0E0]">
-                State {q.required && !isDisabled && <span className="text-[#D11D21]">*</span>}
+              <label htmlFor={`${q.questionId}_state`} className="text-xs font-medium text-[#E0E0E0] break-words">
+                State{q.required && !isDisabled && <span className="text-[#D11D21] select-none whitespace-nowrap">{"\u00A0"}*</span>}
               </label>
               <Select
                 value={stateVal || ""}
@@ -924,8 +953,8 @@ export const DynamicFormRenderer = ({
 
             {/* ZIP Code */}
             <div className="flex flex-col gap-1.5">
-              <label htmlFor={`${q.questionId}_zip`} className="text-xs font-medium text-[#E0E0E0]">
-                ZIP Code {q.required && !isDisabled && <span className="text-[#D11D21]">*</span>}
+              <label htmlFor={`${q.questionId}_zip`} className="text-xs font-medium text-[#E0E0E0] break-words">
+                ZIP Code{q.required && !isDisabled && <span className="text-[#D11D21] select-none whitespace-nowrap">{"\u00A0"}*</span>}
               </label>
               <Input
                 id={`${q.questionId}_zip`}
@@ -975,14 +1004,18 @@ export const DynamicFormRenderer = ({
               }
             >
               {(q.type !== "checkbox" || options.length > 0) && (
-                <FormLabel className="text-white font-medium text-[16px] leading-[22px] min-h-[44px] flex flex-wrap items-end pb-[6px] w-full min-w-0 break-words [overflow-wrap:anywhere] break-all">
-                  <span className="break-words [overflow-wrap:anywhere] break-all">{q.text}</span>
-                  {q.required && !isDisabled && <span className="text-[#D11D21] ml-1 shrink-0 select-none">*</span>}
-                  {isDisabled && (
-                    <span className="ml-2 text-xs font-normal text-white/60 bg-white/10 px-2 py-0.5 rounded-[4px] select-none border border-white/10">
-                      Archived
-                    </span>
-                  )}
+                <FormLabel className="text-white font-medium text-[16px] leading-[22px] min-h-[44px] flex items-end pb-[6px] w-full min-w-0">
+                  <span className="break-words">
+                    {q.text}
+                    {q.required && !isDisabled && (
+                      <span className="text-[#D11D21] select-none whitespace-nowrap">{"\u00A0"}*</span>
+                    )}
+                    {isDisabled && (
+                      <span className="ml-2 text-xs font-normal text-white/60 bg-white/10 px-2 py-0.5 rounded-[4px] select-none border border-white/10 whitespace-nowrap align-middle">
+                        Archived
+                      </span>
+                    )}
+                  </span>
                 </FormLabel>
               )}
 
@@ -1032,7 +1065,17 @@ export const DynamicFormRenderer = ({
               )}
 
               {/* Text / Number / Monetary Input */}
-              {!isEmailField(q) && !isPhoneField(q) && !isDateField(q) && !isCitizenship && (q.type === "text" || q.type === "number" || isApplicableNumericField(q)) && (
+              {!isEmailField(q) &&
+                !isPhoneField(q) &&
+                !isDateField(q) &&
+                !isCitizenship &&
+                q.type !== "radio" &&
+                q.type !== "chips" &&
+                q.type !== "select" &&
+                q.type !== "dropdown" &&
+                q.type !== "checkbox" &&
+                q.type !== "textarea" &&
+                (q.type === "text" || q.type === "number" || isApplicableNumericField(q)) && (
                 <FormControl>
                   {isApplicableNumericField(q) ? (
                     <FormattedNumberInput
@@ -1077,14 +1120,14 @@ export const DynamicFormRenderer = ({
                           disabled={isDisabled}
                           onClick={() => !isDisabled && field.onChange(opt.value)}
                           className={cn(
-                            "min-h-[40px] py-2 px-5 rounded-[7px] text-[14px] font-medium transition-all flex items-center justify-center border max-w-full text-center break-words [overflow-wrap:anywhere] break-all",
+                            "min-h-[40px] py-2 px-5 rounded-[7px] text-[14px] font-medium transition-all flex items-center justify-center border max-w-full text-center break-words",
                             isDisabled ? "cursor-not-allowed opacity-60" : "cursor-pointer",
                             isSelected
                               ? "bg-[#2186FF] text-white border-[#2186FF] shadow-[0px_0px_15px_rgba(33,134,255,0.4)]"
                               : "bg-white/15 text-white border-transparent hover:bg-white/20"
                           )}
                         >
-                          <span className="break-words [overflow-wrap:anywhere] break-all max-w-full">{opt.label}</span>
+                          <span className="break-words max-w-full">{opt.label}</span>
                         </button>
                       );
                     })}
@@ -1105,14 +1148,14 @@ export const DynamicFormRenderer = ({
                           disabled={isDisabled}
                           onClick={() => !isDisabled && field.onChange(opt.value)}
                           className={cn(
-                            "min-h-[36px] py-1.5 px-4 rounded-[20px] text-[13px] font-medium transition-all flex items-center justify-center border max-w-full text-center break-words [overflow-wrap:anywhere] break-all",
+                            "min-h-[36px] py-1.5 px-4 rounded-[20px] text-[13px] font-medium transition-all flex items-center justify-center border max-w-full text-center break-words",
                             isDisabled ? "cursor-not-allowed opacity-60" : "cursor-pointer",
                             isSelected
                               ? "bg-[#2186FF] text-white border-[#2186FF] shadow-[0px_0px_15px_rgba(33,134,255,0.4)]"
                               : "bg-white/15 text-white border-transparent hover:bg-white/20"
                           )}
                         >
-                          <span className="break-words [overflow-wrap:anywhere] break-all max-w-full">{opt.label}</span>
+                          <span className="break-words max-w-full">{opt.label}</span>
                         </button>
                       );
                     })}
@@ -1125,10 +1168,10 @@ export const DynamicFormRenderer = ({
                 <Select onValueChange={field.onChange} value={field.value || ""} disabled={isDisabled}>
                   <FormControl>
                     <SelectTrigger className={cn(
-                      "bg-white/15 border-none rounded-[7px] text-white h-[40px]! w-full min-w-0 max-w-full [&_svg]:text-white break-all",
+                      "bg-white/15 border-none rounded-[7px] text-white h-[40px]! w-full min-w-0 max-w-full [&_svg]:text-white",
                       isDisabled && "cursor-not-allowed opacity-60"
                     )}>
-                      <SelectValue placeholder={q.hintText || (isCitizenship ? "Select Citizenship" : "Select")} className="text-white break-all truncate" />
+                      <SelectValue placeholder={q.hintText || (isCitizenship ? "Select Citizenship" : "Select")} className="text-white truncate" />
                     </SelectTrigger>
                   </FormControl>
                   <SelectContent
@@ -1142,7 +1185,7 @@ export const DynamicFormRenderer = ({
                       <SelectItem
                         key={i}
                         value={opt.value}
-                        className="cursor-pointer text-white break-all [overflow-wrap:anywhere]"
+                        className="cursor-pointer text-white break-words"
                       >
                         {opt.label}
                       </SelectItem>
@@ -1167,7 +1210,7 @@ export const DynamicFormRenderer = ({
                       } else if (str) {
                         field.onChange(str);
                       } else {
-                        field.onChange(undefined);
+                        field.onChange("");
                       }
                     }}
                     onBlur={field.onBlur}
@@ -1217,7 +1260,7 @@ export const DynamicFormRenderer = ({
                             }}
                             className="bg-transparent border-white/30 data-checked:!bg-[#2186FF] data-checked:!border-[#2186FF] data-checked:text-white rounded-[4px] shrink-0 disabled:cursor-not-allowed"
                           />
-                          <span className="text-[#E0E0E0] text-[14px] font-medium leading-[21px] break-words [overflow-wrap:anywhere] break-all min-w-0">
+                          <span className="text-[#E0E0E0] text-[14px] font-medium leading-[21px] break-words min-w-0">
                             {opt.label}
                           </span>
                         </label>
@@ -1242,16 +1285,20 @@ export const DynamicFormRenderer = ({
                     />
                   </FormControl>
                   <FormLabel className={cn(
-                    "text-[#E0E0E0] font-medium text-[14px] leading-[21px] break-words [overflow-wrap:anywhere] break-all min-w-0",
+                    "text-[#E0E0E0] font-medium text-[14px] leading-[21px] min-w-0",
                     isDisabled ? "cursor-not-allowed opacity-60" : "cursor-pointer"
                   )}>
-                    <span className="break-words [overflow-wrap:anywhere] break-all">{q.text}</span>
-                    {q.required && !isDisabled && <span className="text-[#D11D21] ml-1 shrink-0 select-none">*</span>}
-                    {isDisabled && (
-                      <span className="ml-2 text-xs font-normal text-white/60 bg-white/10 px-2 py-0.5 rounded-[4px] select-none border border-white/10">
-                        Archived
-                      </span>
-                    )}
+                    <span className="break-words">
+                      {q.text}
+                      {q.required && !isDisabled && (
+                        <span className="text-[#D11D21] select-none whitespace-nowrap">{"\u00A0"}*</span>
+                      )}
+                      {isDisabled && (
+                        <span className="ml-2 text-xs font-normal text-white/60 bg-white/10 px-2 py-0.5 rounded-[4px] select-none border border-white/10 whitespace-nowrap align-middle">
+                          Archived
+                        </span>
+                      )}
+                    </span>
                   </FormLabel>
                 </>
               )}

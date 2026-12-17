@@ -63,6 +63,40 @@ export const parseDateFromMMDDYYYY = (value: string): Date | null => {
 };
 
 /**
+ * Strictly parses a complete MM/DD/YYYY or ISO date string into a Date object.
+ * Unlike `new Date(str)`, this rejects partial strings like "12/10/201" or "12/1".
+ */
+export const parseStrictDate = (value: string): Date | null => {
+  if (!value) return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+
+  if (/^\d{2}\/\d{2}\/\d{4}$/.test(trimmed)) {
+    return parseDateFromMMDDYYYY(trimmed);
+  }
+
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    const [y, m, d] = trimmed.split("-").map((p) => parseInt(p, 10));
+    if (m < 1 || m > 12 || d < 1 || d > 31 || y < 1900 || y > 2100) return null;
+    const date = new Date(y, m - 1, d);
+    if (date.getFullYear() === y && date.getMonth() === m - 1 && date.getDate() === d) {
+      return date;
+    }
+    return null;
+  }
+
+  if (/^\d{4}-\d{2}-\d{2}T/.test(trimmed)) {
+    const date = new Date(trimmed);
+    if (!isNaN(date.getTime()) && date.getFullYear() >= 1900 && date.getFullYear() <= 2100) {
+      return date;
+    }
+    return null;
+  }
+
+  return null;
+};
+
+/**
  * Formats a number with comma thousands separators, optional currency prefix ($),
  * preserving decimal points and trailing decimals while typing.
  */

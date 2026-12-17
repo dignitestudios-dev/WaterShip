@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { formatDateInput, parseDateFromMMDDYYYY } from "@/lib/formatters";
+import { formatDateInput, parseDateFromMMDDYYYY, parseStrictDate } from "@/lib/formatters";
 
 export interface DateInputProps {
   id?: string;
@@ -58,24 +58,15 @@ export const DateInput = React.forwardRef<HTMLInputElement, DateInputProps>(
       }
       if (typeof val === "string") {
         const trimmed = val.trim();
+        if (!trimmed) return "";
         // If it's already MM/DD/YYYY
         if (/^\d{2}\/\d{2}\/\d{4}$/.test(trimmed)) {
           return trimmed;
         }
-        // If it's YYYY-MM-DD (e.g. from user profile or backend), avoid timezone shift
-        if (/^\d{4}-\d{2}-\d{2}/.test(trimmed)) {
-          const parts = trimmed.split("T")[0].split("-");
-          const y = parseInt(parts[0], 10);
-          const m = parseInt(parts[1], 10);
-          const d = parseInt(parts[2], 10);
-          if (!isNaN(y) && !isNaN(m) && !isNaN(d)) {
-            return `${String(m).padStart(2, "0")}/${String(d).padStart(2, "0")}/${y}`;
-          }
-        }
-        // Try parsing ISO or other date string
-        const parsed = new Date(trimmed);
-        if (isValid(parsed) && !isNaN(parsed.getTime())) {
-          return format(parsed, "MM/dd/yyyy");
+        // Only parse complete ISO / strict date strings; never feed partial input (e.g. "12/10/201") to `new Date()`
+        const strict = parseStrictDate(trimmed);
+        if (strict && isValid(strict)) {
+          return format(strict, "MM/dd/yyyy");
         }
         return trimmed;
       }
@@ -84,12 +75,34 @@ export const DateInput = React.forwardRef<HTMLInputElement, DateInputProps>(
 
     const [textValue, setTextValue] = React.useState<string>(() => formatValueToString(value));
     const prevTextRef = React.useRef<string>(textValue);
+    const lastEmittedRef = React.useRef<{
+      active: boolean;
+      raw: string;
+      date: Date | undefined;
+    }>({ active: false, raw: textValue, date: undefined });
 
-    // Sync when external value changes meaningfully
+    // Sync when external value changes meaningfully (without clobbering in-progress typing/backspacing)
     React.useEffect(() => {
+      const emitted = lastEmittedRef.current;
+      if (emitted.active) {
+        const isEchoedRaw = typeof value === "string" && value === emitted.raw;
+        const isEchoedDate = value instanceof Date && emitted.date instanceof Date && value.getTime() === emitted.date.getTime();
+        const isEchoedEmpty = (value === undefined || value === null || value === "") && emitted.date === undefined;
+        const isEchoedIsoOfEmittedDate =
+          typeof value === "string" &&
+          emitted.date instanceof Date &&
+          isValid(emitted.date) &&
+          formatValueToString(value) === emitted.raw;
+
+        if (isEchoedRaw || isEchoedDate || isEchoedEmpty || isEchoedIsoOfEmittedDate) {
+          return;
+        }
+      }
+
+      lastEmittedRef.current.active = false;
       const formatted = formatValueToString(value);
       setTextValue((prev) => {
-        if (formatted !== prev && (!prev || formatted.length === 10)) {
+        if (formatted !== prev) {
           prevTextRef.current = formatted;
           return formatted;
         }
@@ -104,23 +117,24 @@ export const DateInput = React.forwardRef<HTMLInputElement, DateInputProps>(
       prevTextRef.current = formatted;
       setTextValue(formatted);
 
-      if (!onChange) return;
-
       const digits = formatted.replace(/\D/g, "");
+      let emittedDate: Date | undefined;
+      let emittedRaw = formatted;
+
       if (digits.length === 8) {
         const parsedDate = parseDateFromMMDDYYYY(formatted);
-        if (parsedDate) {
-          onChange(parsedDate, formatted);
-        } else {
-          // Incomplete or invalid date
-          onChange(new Date("invalid"), formatted);
-        }
+        emittedDate = parsedDate ?? new Date("invalid");
       } else if (digits.length === 0) {
-        onChange(undefined, "");
+        emittedDate = undefined;
+        emittedRaw = "";
       } else {
-        // Still typing - pass undefined or invalid date so form state knows it is incomplete
-        onChange(undefined, formatted);
+        emittedDate = undefined;
       }
+
+      lastEmittedRef.current = { active: true, raw: emittedRaw, date: emittedDate };
+
+      if (!onChange) return;
+      onChange(emittedDate, emittedRaw);
     };
 
     const handleSelectDate = (date: Date | undefined) => {
@@ -128,12 +142,14 @@ export const DateInput = React.forwardRef<HTMLInputElement, DateInputProps>(
         const formatted = format(date, "MM/dd/yyyy");
         setTextValue(formatted);
         prevTextRef.current = formatted;
+        lastEmittedRef.current = { active: true, raw: formatted, date };
         if (onChange) {
           onChange(date, formatted);
         }
       } else {
         setTextValue("");
         prevTextRef.current = "";
+        lastEmittedRef.current = { active: true, raw: "", date: undefined };
         if (onChange) {
           onChange(undefined, "");
         }
@@ -145,8 +161,8 @@ export const DateInput = React.forwardRef<HTMLInputElement, DateInputProps>(
     const calendarSelectedDate: Date | undefined = React.useMemo(() => {
       if (value instanceof Date && isValid(value)) return value;
       if (typeof value === "string") {
-        const d = parseDateFromMMDDYYYY(value) || new Date(value);
-        if (isValid(d) && !isNaN(d.getTime())) return d;
+        const d = parseStrictDate(value);
+        if (d && isValid(d)) return d;
       }
       const parsedFromText = parseDateFromMMDDYYYY(textValue);
       if (parsedFromText && isValid(parsedFromText)) return parsedFromText;

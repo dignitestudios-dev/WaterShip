@@ -247,7 +247,7 @@ export const EditProfileDialog = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="flex flex-col gap-1.5">
                 <label htmlFor="firstName" className="text-xs font-medium text-[#E0E0E0]">
-                  First Name <span className="text-red-400">*</span>
+                  First Name<span className="text-red-400 select-none whitespace-nowrap">{"\u00A0"}*</span>
                 </label>
                 <Input
                   id="firstName"
@@ -265,7 +265,7 @@ export const EditProfileDialog = ({
 
               <div className="flex flex-col gap-1.5">
                 <label htmlFor="lastName" className="text-xs font-medium text-[#E0E0E0]">
-                  Last Name <span className="text-red-400">*</span>
+                  Last Name<span className="text-red-400 select-none whitespace-nowrap">{"\u00A0"}*</span>
                 </label>
                 <Input
                   id="lastName"
@@ -296,7 +296,7 @@ export const EditProfileDialog = ({
                     isDob
                     hasError={!!errors.dob}
                     value={field.value}
-                    onChange={(date) => field.onChange(date)}
+                    onChange={(date) => field.onChange(date ?? null)}
                     onBlur={field.onBlur}
                     className="h-[44px] px-3.5 text-sm"
                     calendarDisabled={(date) => {
