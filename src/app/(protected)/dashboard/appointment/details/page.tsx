@@ -23,34 +23,40 @@ const formatBookingDate = (dateStr?: string): string => {
   });
 };
 
-// Helper to format HH:mm to 12-hour AM/PM
-const formatTimeDisplay = (timeStr?: string): string => {
+const formatTimeDisplay = (dateStr: string | undefined, timeStr?: string): string => {
   if (!timeStr) return "";
-  if (timeStr.includes("AM") || timeStr.includes("PM")) return timeStr;
-  const [hStr, mStr] = timeStr.split(":");
-  let hour = parseInt(hStr, 10);
-  const minute = mStr || "00";
-  if (isNaN(hour)) return timeStr;
-  const ampm = hour >= 12 ? "PM" : "AM";
-  hour = hour % 12;
-  hour = hour === 0 ? 12 : hour;
-  const hourFormatted = hour < 10 ? `0${hour}` : `${hour}`;
-  return `${hourFormatted}:${minute} ${ampm}`;
+  if (/T|Z$|[+-]\d{2}:?\d{2}$/.test(timeStr)) {
+    const instant = new Date(timeStr);
+    return Number.isNaN(instant.getTime()) ? timeStr : instant.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  }
+  const timeMatch = timeStr.trim().match(/^(\d{1,2}):(\d{2})(?:\s*(AM|PM))?$/i);
+  const dateMatch = dateStr?.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!timeMatch || !dateMatch) return timeStr;
+  let hour = Number(timeMatch[1]);
+  const minute = Number(timeMatch[2]);
+  const meridiem = timeMatch[3]?.toUpperCase();
+  if (meridiem) {
+    if (hour < 1 || hour > 12) return timeStr;
+    if (meridiem === "PM" && hour !== 12) hour += 12;
+    if (meridiem === "AM" && hour === 12) hour = 0;
+  }
+  const [, year, month, day] = dateMatch;
+  const instant = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day), hour, minute));
+  return instant.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 };
 
-// Helper to format time slot string (e.g. 17:30 - 18:00 -> 05:30 PM - 06:00 PM)
-const formatTimeSlot = (timeSlot?: string, startTime?: string, endTime?: string): string => {
+const formatTimeSlot = (dateStr?: string, timeSlot?: string, startTime?: string, endTime?: string): string => {
   if (timeSlot && timeSlot.includes("-")) {
     const parts = timeSlot.split("-").map((p) => p.trim());
     if (parts.length === 2) {
-      return `${formatTimeDisplay(parts[0])} - ${formatTimeDisplay(parts[1])}`;
+      return `${formatTimeDisplay(dateStr, parts[0])} - ${formatTimeDisplay(dateStr, parts[1])}`;
     }
   }
   if (startTime && endTime) {
-    return `${formatTimeDisplay(startTime)} - ${formatTimeDisplay(endTime)}`;
+    return `${formatTimeDisplay(dateStr, startTime)} - ${formatTimeDisplay(dateStr, endTime)}`;
   }
   if (startTime) {
-    return formatTimeDisplay(startTime);
+    return formatTimeDisplay(dateStr, startTime);
   }
   return "Scheduled Time";
 };
@@ -72,6 +78,7 @@ export default function AppointmentDetailsPage() {
 
   const displayDate = formatBookingDate(appointmentBooking?.bookingDate);
   const displayTime = formatTimeSlot(
+    appointmentBooking?.bookingDate,
     appointmentBooking?.timeSlot,
     appointmentBooking?.startTime,
     appointmentBooking?.endTime

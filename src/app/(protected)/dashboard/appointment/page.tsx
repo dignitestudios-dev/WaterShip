@@ -46,21 +46,6 @@ const formatToISODate = (d: Date): string => {
   return `${y}-${m}-${day}`;
 };
 
-// Helper to format HH:mm to 12-hour AM/PM
-const formatTimeDisplay = (timeStr?: string): string => {
-  if (!timeStr) return "";
-  if (timeStr.includes("AM") || timeStr.includes("PM")) return timeStr;
-  const [hStr, mStr] = timeStr.split(":");
-  let hour = parseInt(hStr, 10);
-  const minute = mStr || "00";
-  if (isNaN(hour)) return timeStr;
-  const ampm = hour >= 12 ? "PM" : "AM";
-  hour = hour % 12;
-  hour = hour === 0 ? 12 : hour;
-  const hourFormatted = hour < 10 ? `0${hour}` : `${hour}`;
-  return `${hourFormatted}:${minute} ${ampm}`;
-};
-
 // Parse "HH:mm" or "hh:mm AM/PM" into minutes since midnight
 const parseTimeToMinutes = (timeStr?: string): number | null => {
   if (!timeStr) return null;
@@ -81,21 +66,31 @@ const parseTimeToMinutes = (timeStr?: string): number | null => {
   return hours * 60 + minutes;
 };
 
-// Returns true if the slot's date/start time is in the past (or already started)
-const isSlotInPast = (dateISO: string, startTime?: string, now: Date = new Date()): boolean => {
+// The API returns HH:mm in UTC; combine it with the selected API date as a UTC instant.
+const getSlotDateTime = (dateISO: string, timeStr?: string): Date | null => {
+  if (!timeStr) return null;
+  if (/T|Z$|[+-]\d{2}:?\d{2}$/.test(timeStr)) {
+    const parsed = new Date(timeStr);
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+  }
+
   const dateMatch = dateISO.match(/^(\d{4})-(\d{2})-(\d{2})/);
-  if (!dateMatch) return false;
-  const [, yStr, mStr, dStr] = dateMatch;
-  const slotDay = new Date(parseInt(yStr, 10), parseInt(mStr, 10) - 1, parseInt(dStr, 10));
-  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const minutes = parseTimeToMinutes(timeStr);
+  if (!dateMatch || minutes === null) return null;
+  const [, year, month, day] = dateMatch;
+  return new Date(Date.UTC(Number(year), Number(month) - 1, Number(day), Math.floor(minutes / 60), minutes % 60));
+};
 
-  if (slotDay < todayStart) return true;
-  if (slotDay > todayStart) return false;
+const formatTimeDisplay = (dateISO: string, timeStr?: string): string => {
+  const dateTime = getSlotDateTime(dateISO, timeStr);
+  if (!dateTime) return timeStr || "";
+  return new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(dateTime);
+};
 
-  const slotMinutes = parseTimeToMinutes(startTime);
-  if (slotMinutes === null) return false;
-  const nowMinutes = now.getHours() * 60 + now.getMinutes();
-  return slotMinutes <= nowMinutes;
+// Compare the UTC slot instant with the user's current instant.
+const isSlotInPast = (dateISO: string, startTime?: string, now: Date = new Date()): boolean => {
+  const dateTime = getSlotDateTime(dateISO, startTime);
+  return dateTime ? dateTime.getTime() <= now.getTime() : false;
 };
 
 export default function AppointmentPage() {
@@ -255,7 +250,7 @@ export default function AppointmentPage() {
   const formattedSelectedDate =
     `0${selectedDateObj.date}`.slice(-2) +
     ` ${MONTHS[selectedDateObj.month]} ${selectedDateObj.year}`;
-  const displayTime = selectedSlot ? formatTimeDisplay(selectedSlot.startTime) : "None Selected";
+  const displayTime = selectedSlot ? formatTimeDisplay(selectedDateISO, selectedSlot.startTime) : "None Selected";
 
   return (
     <div className="w-full min-h-screen bg-gradient-to-b from-[#034593] to-[#01152D] relative overflow-hidden flex flex-col items-center pb-20 pt-[80px]">
@@ -498,7 +493,7 @@ export default function AppointmentPage() {
                               isSelected ? "text-white font-semibold" : "text-[#E0E0E0]"
                             )}
                           >
-                            {formatTimeDisplay(slot.startTime)}
+                            {formatTimeDisplay(selectedDateISO, slot.startTime)}
                             {isBooked ? " (Booked)" : isPast ? " (Past)" : ""}
                           </span>
                         </button>
